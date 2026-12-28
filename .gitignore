@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+test-results/
+playwright-report/
+/.storybook/storybook.lock
+/storybook-static
+.env
+.env.*
+*.pem
+*.key
+*.jks
+*.keystore

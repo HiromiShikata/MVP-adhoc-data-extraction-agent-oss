@@ -1,0 +1,2 @@
+CREATE TABLE tenant_identity_providers ( tenant_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, client_id TEXT NOT NULL, client_secret_ciphertext TEXT NOT NULL, client_secret_iv TEXT NOT NULL, enforce_sso INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL );
+CREATE TABLE sso_login_attempts ( state_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, nonce TEXT NOT NULL, code_verifier TEXT NOT NULL, expires_at TEXT NOT NULL );

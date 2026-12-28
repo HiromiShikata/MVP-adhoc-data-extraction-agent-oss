@@ -1,0 +1,317 @@
+import { checkResult } from "../answer/resultCheck";
+import { canStartQuestion, usdMicrosForUsage } from "../cost/aiCost";
+import { guardSelectSql } from "../sql/sqlGuard";
+import type {
+  ModelMessage,
+  ModelPort,
+  ModelTool,
+} from "./adapter-interface/model/ModelPort";
+import type { AiUsageRepository } from "./adapter-interface/repository/AiUsageRepository";
+import type { AuditLogRepository } from "./adapter-interface/repository/AuditLogRepository";
+import type { DataSourceRepository } from "./adapter-interface/repository/DataSourceRepository";
+import type { ImportedRowRepository } from "./adapter-interface/repository/ImportedRowRepository";
+import type { QuestionRepository } from "./adapter-interface/repository/QuestionRepository";
+import type {
+  SpotSupportRequestRecord,
+  SpotSupportRequestRepository,
+} from "./adapter-interface/repository/SpotSupportRequestRepository";
+import type { SqlExecutorPort } from "./adapter-interface/sql/SqlExecutorPort";
+
+type AskInput = {
+  tenantId: string;
+  userId: string;
+  questionId: string;
+  questionText: string;
+  nowIso: string;
+  monthIso: string;
+  monthlyCapUsdMicros: number;
+  aiBlankThreshold?: number;
+};
+
+type AnswerOutput = {
+  rows: Record<string, string | number | null>[];
+  columns: string[];
+  definitions: string[];
+  sqlText: string;
+  costUsdMicros: number;
+};
+
+type AskResult =
+  | { ok: true; status: "answered"; answer: AnswerOutput }
+  | { ok: true; status: "spot_support"; spotRequest: SpotSupportRequestRecord }
+  | {
+      ok: false;
+      reason:
+        | "cost_cap_reached"
+        | "no_data_source"
+        | "turn_limit_exceeded"
+        | "row_limit_exceeded";
+    };
+
+const tools: ModelTool[] = [
+  {
+    name: "run_select",
+    description: "Run a read-only query over imported rows",
+    inputSchema: {
+      type: "object",
+      properties: { sql: { type: "string" } },
+      required: ["sql"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "submit_answer",
+    description: "Submit an answer",
+    inputSchema: {
+      type: "object",
+      properties: {
+        columns: { type: "array", items: { type: "string" } },
+        definitions: { type: "array", items: { type: "string" } },
+      },
+      required: ["columns", "definitions"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "ask_spot_support",
+    description: "Ask support to handle the question",
+    inputSchema: {
+      type: "object",
+      properties: { reason: { type: "string" } },
+      required: ["reason"],
+      additionalProperties: false,
+    },
+  },
+];
+
+const textValue = (value: unknown): string =>
+  typeof value === "string" ? value : "";
+const stringList = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+
+export const askQuestion = async (
+  dependencies: {
+    questions: QuestionRepository;
+    answers: QuestionRepository;
+    spotRequests: SpotSupportRequestRepository;
+    aiUsage: AiUsageRepository;
+    model: ModelPort;
+    sqlExecutor: SqlExecutorPort;
+    imports: ImportedRowRepository;
+    dataSources: DataSourceRepository;
+    audit: AuditLogRepository;
+    terms?: {
+      listByTenant(
+        tenantId: string,
+      ): Promise<{ name: string; definition: string }[]>;
+    };
+    rules?: {
+      listByTenant(tenantId: string): Promise<{ description: string }[]>;
+    };
+  },
+  input: AskInput,
+): Promise<AskResult> => {
+  const spent = await dependencies.aiUsage.spentUsdMicrosThisMonth(
+    input.tenantId,
+    input.monthIso,
+  );
+  if (
+    !canStartQuestion({
+      spentUsdMicros: spent,
+      capUsdMicros: input.monthlyCapUsdMicros,
+    })
+  )
+    return { ok: false, reason: "cost_cap_reached" };
+  const sources = await dependencies.dataSources.listByTenant(input.tenantId);
+  const activeSource = sources.find((source) => !source.stopped);
+  if (!activeSource) return { ok: false, reason: "no_data_source" };
+  const importId = await dependencies.imports.latestImportId(
+    input.tenantId,
+    activeSource.id,
+  );
+  if (importId === null) return { ok: false, reason: "no_data_source" };
+  const previousImportId = await dependencies.imports.previousImportId(
+    input.tenantId,
+    activeSource.id,
+  );
+  const previousRows = previousImportId
+    ? await dependencies.imports.rowsOfImport(input.tenantId, previousImportId)
+    : [];
+  await dependencies.questions.save({
+    id: input.questionId,
+    tenantId: input.tenantId,
+    userId: input.userId,
+    text: input.questionText,
+    createdAt: input.nowIso,
+  });
+  const messages: ModelMessage[] = [
+    { role: "user", content: input.questionText },
+  ];
+  let totalCostUsdMicros = 0;
+  let sqlText = "";
+  let resultRows: Record<string, string | number | null>[] = [];
+  let executedQuery = false;
+  let invalidQuery = false;
+  const createSpotSupport = async (reason: string): Promise<AskResult> => {
+    const request: SpotSupportRequestRecord = {
+      id: `${input.questionId}-spot-support`,
+      tenantId: input.tenantId,
+      questionId: input.questionId,
+      reason:
+        reason || "Requested information is not represented by imported data.",
+      status: "open",
+      createdAt: input.nowIso,
+    };
+    await dependencies.spotRequests.save(request);
+    await dependencies.aiUsage.record(
+      input.tenantId,
+      input.questionId,
+      totalCostUsdMicros,
+      input.nowIso,
+    );
+    return { ok: true, status: "spot_support", spotRequest: request };
+  };
+  for (let turnNumber = 0; turnNumber < 8; turnNumber += 1) {
+    const turn = await dependencies.model.converse({
+      systemPrompt: `回答は必ず日本語で書き、登録された用語とルールを適用する。使った定義も必ず日本語で記述する。回答、定義、整備依頼の理由を含むすべての自然言語出力は日本語にする。Answer questions using only the exposed imported_rows table. Its available columns are row_key, store_name, address, street_address, telephone, postal_code, prefecture, city, monthly_fee, source_url, import_id, executed_at, and fields_json. Use only these exact English column names in SQL and in submit_answer.columns; never use Japanese column names. Address is the complete store street address. Every number must come from query results. For numeric ordering of monthly_fee, use CAST(monthly_fee AS INTEGER). If the requested fact is not represented by these available columns, call ask_spot_support with a concise reason instead of inventing a value. Always use exactly one SELECT that returns every row the whole request asks for; for several requested items, use IN or OR in that single query. Do not run one SELECT per item. Always use run_select before submit_answer. After receiving query rows, submit_answer with the exact returned column names. If you run another run_select, its result replaces the previous result and the final answer is based only on the last query, so re-run one combined SELECT containing every requested item before submit_answer. Terms: ${dependencies.terms ? (await dependencies.terms.listByTenant(input.tenantId)).map((term) => `${term.name}=${term.definition}`).join("; ") : ""} Rules: ${dependencies.rules ? (await dependencies.rules.listByTenant(input.tenantId)).map((rule) => rule.description).join("; ") : ""}`,
+      messages,
+      tools,
+    });
+    totalCostUsdMicros += usdMicrosForUsage(turn.usage);
+    const toolCall = turn.toolCalls[0];
+    if (!toolCall) continue;
+    if (toolCall.name === "run_select") {
+      const guarded = guardSelectSql(textValue(toolCall.input.sql));
+      if (!guarded.ok) {
+        invalidQuery = true;
+        messages.push({
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: toolCall.id,
+              name: toolCall.name,
+              arguments: JSON.stringify(toolCall.input),
+            },
+          ],
+        });
+        messages.push({
+          role: "tool",
+          content: JSON.stringify({ id: toolCall.id, error: guarded.reason }),
+          toolCallId: toolCall.id,
+        });
+        continue;
+      }
+      sqlText = textValue(toolCall.input.sql);
+      resultRows = await dependencies.sqlExecutor.execute({
+        tenantId: input.tenantId,
+        importId,
+        guardedSql: guarded.sql,
+      });
+      executedQuery = true;
+      if (resultRows.length > 10000)
+        return { ok: false, reason: "row_limit_exceeded" };
+      messages.push({
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: toolCall.id,
+            name: toolCall.name,
+            arguments: JSON.stringify(toolCall.input),
+          },
+        ],
+      });
+      messages.push({
+        role: "tool",
+        content: JSON.stringify({
+          rows: resultRows,
+          instruction:
+            "The final answer is based only on the result of the last run_select. If more requested items remain, re-run one combined SELECT using IN or OR before submit_answer.",
+        }),
+        toolCallId: toolCall.id,
+      });
+      continue;
+    }
+    if (toolCall.name === "ask_spot_support") {
+      return createSpotSupport(textValue(toolCall.input.reason));
+    }
+    if (toolCall.name === "submit_answer") {
+      if (!executedQuery)
+        return createSpotSupport(
+          "回答に必要なデータ取得が実行されなかったため、確認が必要です。",
+        );
+      const columns = stringList(toolCall.input.columns);
+      const definitions = stringList(toolCall.input.definitions);
+      const checkInput =
+        input.aiBlankThreshold === undefined
+          ? { rows: resultRows, columns, previousRowsByKey: new Map() }
+          : {
+              rows: resultRows,
+              columns,
+              previousRowsByKey: new Map(
+                previousRows.map((row) => [row.rowKey, row.fields]),
+              ),
+              threshold: input.aiBlankThreshold,
+            };
+      const check = checkResult(checkInput);
+      if (!check.ok) {
+        const request: SpotSupportRequestRecord = {
+          id: `${input.questionId}-spot-support`,
+          tenantId: input.tenantId,
+          questionId: input.questionId,
+          reason: check.issues
+            .map((issue) =>
+              issue.kind === "blank_ratio_over_threshold"
+                ? `${issue.kind}:${issue.column}`
+                : `${issue.kind}:${issue.rowKey}`,
+            )
+            .join(","),
+          status: "open",
+          createdAt: input.nowIso,
+        };
+        await dependencies.spotRequests.save(request);
+        await dependencies.aiUsage.record(
+          input.tenantId,
+          input.questionId,
+          totalCostUsdMicros,
+          input.nowIso,
+        );
+        return { ok: true, status: "spot_support", spotRequest: request };
+      }
+      const answer = {
+        rows: resultRows,
+        columns,
+        definitions,
+        sqlText,
+        costUsdMicros: totalCostUsdMicros,
+      };
+      await dependencies.answers.saveAnswer({
+        ...answer,
+        questionId: input.questionId,
+        createdAt: input.nowIso,
+      });
+      await dependencies.aiUsage.record(
+        input.tenantId,
+        input.questionId,
+        totalCostUsdMicros,
+        input.nowIso,
+      );
+      await dependencies.audit.save({
+        tenantId: input.tenantId,
+        userId: input.userId,
+        action: "question.answer",
+        detail: input.questionId,
+        occurredAt: input.nowIso,
+      });
+      return { ok: true, status: "answered", answer };
+    }
+  }
+  if (!executedQuery && !invalidQuery)
+    return createSpotSupport(
+      "回答に必要なデータ取得が実行されなかったため、確認が必要です。",
+    );
+  return { ok: false, reason: "turn_limit_exceeded" };
+};
