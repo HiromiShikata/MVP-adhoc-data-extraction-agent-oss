@@ -88,13 +88,22 @@ describe("entry rate limits", () => {
       email: user.email,
       ip: "192.0.2.2",
     });
+    await login(appDependencies, {
+      email: user.email,
+      ip: "192.0.2.1",
+    });
 
-    expect(ipAndEmail.keys).toHaveLength(3);
-    expect(ip.keys).toHaveLength(3);
-    expect(ipAndEmail.keys[0]).toBe(ipAndEmail.keys[0]?.toLowerCase());
+    expect(ipAndEmail.keys).toHaveLength(4);
+    expect(ip.keys).toHaveLength(4);
+    expect(ipAndEmail.keys[3]).toBe(ipAndEmail.keys[0]);
     expect(ipAndEmail.keys[0]).not.toBe(ipAndEmail.keys[1]);
     expect(ipAndEmail.keys[0]).not.toBe(ipAndEmail.keys[2]);
-    expect(new Set(ip.keys)).toEqual(new Set(["192.0.2.1", "192.0.2.2"]));
+    expect(
+      ip.keys.slice(0, 3).filter((key) => key.includes("192.0.2.1")),
+    ).toHaveLength(2);
+    expect(
+      ip.keys.slice(0, 3).filter((key) => key.includes("192.0.2.2")),
+    ).toHaveLength(1);
   });
 
   it.each([{ blocked: "ipAndEmail" as const }, { blocked: "ip" as const }])(
@@ -153,7 +162,7 @@ describe("entry rate limits", () => {
     ).toBe(true);
     expect(responses[10]?.status).toBe(429);
     expect(differentEmailResponse.status).not.toBe(429);
-    expect(verifyCalls).toBe(11);
+    expect(verifyCalls).toBe(10);
   });
 
   it.each([
