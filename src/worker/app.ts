@@ -220,14 +220,13 @@ export const createWorkerApp = (dependencies: Dependencies) => {
   };
   app.post("/api/auth/login", async (c) => {
     const input = await bodyOf(c.req.raw);
-    const loginEmail = String(input.email ?? "")
-      .trim()
-      .toLowerCase();
+    const loginEmail = String(input.email ?? "");
+    const normalizedLoginEmail = loginEmail.trim().toLowerCase();
     if (dependencies.entryRateLimit) {
       const ip = clientIpOf(c.req.raw);
       const [ipAndEmail, ipOnly] = await Promise.all([
         dependencies.entryRateLimit.ipAndEmail.limit({
-          key: `ip:${ip}|email:${loginEmail}`,
+          key: `ip:${ip}|email:${normalizedLoginEmail}`,
         }),
         dependencies.entryRateLimit.ip.limit({ key: `ip:${ip}` }),
       ]);
