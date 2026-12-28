@@ -67,6 +67,28 @@ const login = (
   });
 
 describe("entry rate limits", () => {
+  it("keeps login lookup by the stored email spelling", async () => {
+    const dependencies = await prepare();
+    const email = "Mixed-Case@Example.invalid";
+    await dependencies.users.save({
+      ...user,
+      email,
+      passwordHash: await testPasswordHasher.hashPassword("correct-password"),
+    });
+
+    const withoutRateLimitResponse = await login(dependencies, { email });
+    expect(withoutRateLimitResponse.status).toBe(200);
+
+    const withRateLimitResponse = await login(
+      withEntryRateLimit(dependencies, {
+        ipAndEmail: createLimiter(100),
+        ip: createLimiter(100),
+      }),
+      { email },
+    );
+    expect(withRateLimitResponse.status).toBe(200);
+  });
+
   it("uses normalized email and IP together for login limiter keys", async () => {
     const dependencies = await prepare();
     const ipAndEmail = createLimiter(100);
