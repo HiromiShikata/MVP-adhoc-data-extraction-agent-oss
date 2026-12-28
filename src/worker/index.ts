@@ -28,6 +28,7 @@ import {
 } from "../domain/import/allowedImportHosts";
 import { productionPasswordHasher } from "../domain/password/passwordHash";
 import type { SecretCipherPort } from "../domain/usecase/adapter-interface/crypto/SecretCipherPort";
+import type { RateLimitBinding } from "./app";
 import { createWorkerApp } from "./app";
 import { runScheduledJobs } from "./scheduled";
 
@@ -45,6 +46,8 @@ type Environment = {
   AWS_ACCESS_KEY_ID?: string;
   AWS_SECRET_ACCESS_KEY?: string;
   ALLOWED_IMPORT_HOSTS?: string;
+  RATE_LIMIT_IP_AND_EMAIL?: RateLimitBinding;
+  RATE_LIMIT_IP?: RateLimitBinding;
 };
 const secretCipherFrom = (
   keyBase64: string | undefined,
@@ -107,6 +110,14 @@ export const dependencies = (environment: Environment) => ({
   }),
   operatorEmail: environment.OPERATOR_EMAIL ?? null,
   mailFrom: environment.MAIL_FROM ?? null,
+  ...(environment.RATE_LIMIT_IP_AND_EMAIL && environment.RATE_LIMIT_IP
+    ? {
+        entryRateLimit: {
+          ipAndEmail: environment.RATE_LIMIT_IP_AND_EMAIL,
+          ip: environment.RATE_LIMIT_IP,
+        },
+      }
+    : {}),
 });
 export type WorkerDependencies = ReturnType<typeof dependencies>;
 

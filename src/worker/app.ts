@@ -22,6 +22,13 @@ import type { WorkerDependencies } from "./index";
 type Dependencies = WorkerDependencies & {
   allowedImportHosts: readonly string[];
   gitCommit?: string;
+  entryRateLimit?: {
+    ipAndEmail: RateLimitBinding;
+    ip: RateLimitBinding;
+  };
+};
+export type RateLimitBinding = {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
 };
 const jsonError = (code: string, message: string, status: number) =>
   new Response(JSON.stringify({ error: { code, message } }), {
@@ -33,6 +40,10 @@ const plainError = (error: string, status: number) =>
     status,
     headers: { "content-type": "application/json" },
   });
+const rateLimitResponse = () =>
+  jsonError("RATE_LIMITED", "Too many requests", 429);
+const clientIpOf = (request: Request) =>
+  request.headers.get("cf-connecting-ip") ?? "unknown";
 const SSO_KEY_UNAVAILABLE_LOG =
   "SSO_SECRET_ENCRYPTION_KEY is missing or invalid: SSO routes answer 503 until it holds a 32-byte key in base64 or base64url";
 const bodyOf = async (request: Request): Promise<Record<string, unknown>> => {
@@ -188,9 +199,40 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       } as const;
     return { identity } as const;
   };
+  const validateRequestedRoles = async (
+    roleIds: string[],
+    tenantId: string,
+    actor: { id: string; isSuperAdmin: boolean },
+  ) => {
+    const roles = await Promise.all(
+      roleIds.map((roleId) => dependencies.roles.findById(roleId)),
+    );
+    if (roles.some((role) => !role || role.tenantId !== tenantId))
+      return jsonError("FORBIDDEN", "Role is outside the tenant", 403);
+    if (roles.some((role) => role?.isOwner) && !actor.isSuperAdmin) {
+      const actorRoles = await dependencies.roles.listForUser(actor.id);
+      if (
+        !actorRoles.some((role) => role.tenantId === tenantId && role.isOwner)
+      )
+        return jsonError("FORBIDDEN", "Owner role requires an Owner", 403);
+    }
+    return null;
+  };
   app.post("/api/auth/login", async (c) => {
     const input = await bodyOf(c.req.raw);
-    const loginEmail = String(input.email ?? "");
+    const loginEmail = String(input.email ?? "")
+      .trim()
+      .toLowerCase();
+    if (dependencies.entryRateLimit) {
+      const ip = clientIpOf(c.req.raw);
+      const [ipAndEmail, ipOnly] = await Promise.all([
+        dependencies.entryRateLimit.ipAndEmail.limit({
+          key: `ip:${ip}|email:${loginEmail}`,
+        }),
+        dependencies.entryRateLimit.ip.limit({ key: `ip:${ip}` }),
+      ]);
+      if (!ipAndEmail.success || !ipOnly.success) return rateLimitResponse();
+    }
     const loginUserRecord = await dependencies.users.findByEmail(loginEmail);
     if (
       loginUserRecord &&
@@ -361,6 +403,12 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     });
   });
   app.post("/api/invitations/:token/accept", async (c) => {
+    if (dependencies.entryRateLimit) {
+      const result = await dependencies.entryRateLimit.ip.limit({
+        key: `ip:${clientIpOf(c.req.raw)}`,
+      });
+      if (!result.success) return rateLimitResponse();
+    }
     const input = await bodyOf(c.req.raw);
     const rawToken = c.req.param("token");
     const invitation =
@@ -429,6 +477,12 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     );
   });
   app.get("/api/invitations/:token", async (c) => {
+    if (dependencies.entryRateLimit) {
+      const result = await dependencies.entryRateLimit.ip.limit({
+        key: `ip:${clientIpOf(c.req.raw)}`,
+      });
+      if (!result.success) return rateLimitResponse();
+    }
     const rawToken = c.req.param("token");
     const invitation =
       await dependencies.accountInvitations.findByTokenHash(rawToken);
@@ -859,6 +913,15 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     if (!user || user.tenantId !== tenantIdOf(a.identity))
       return jsonError("NOT_FOUND", "User not found", 404);
     const input = await bodyOf(c.req.raw);
+    const requestedRoleIds = Array.isArray(input.roleIds)
+      ? input.roleIds.map((roleId) => String(roleId))
+      : [];
+    const roleValidationResponse = await validateRequestedRoles(
+      requestedRoleIds,
+      tenantIdOf(a.identity),
+      a.identity.user,
+    );
+    if (roleValidationResponse) return roleValidationResponse;
     const beforeRoleIds = (await dependencies.roles.listForUser(user.id))
       .map((role) => role.id)
       .sort();
@@ -867,13 +930,8 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       suspended: Boolean(input.disabled ?? user.suspended),
     };
     await dependencies.users.save(updated);
-    if (Array.isArray(input.roleIds)) {
-      for (const roleId of input.roleIds)
-        await dependencies.roles.assign(user.id, String(roleId));
-    }
-    const requestedRoleIds = Array.isArray(input.roleIds)
-      ? input.roleIds.map((roleId) => String(roleId))
-      : [];
+    for (const roleId of requestedRoleIds)
+      await dependencies.roles.assign(user.id, roleId);
     const afterRoleIds = [
       ...new Set([...beforeRoleIds, ...requestedRoleIds]),
     ].sort();
@@ -996,6 +1054,15 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     const a = await auth(c.req.raw, "invitations.issue");
     if (a.response) return a.response;
     const input = await bodyOf(c.req.raw);
+    const roleIds = Array.isArray(input.roleIds)
+      ? input.roleIds.map((roleId) => String(roleId))
+      : [];
+    const roleValidationResponse = await validateRequestedRoles(
+      roleIds,
+      tenantIdOf(a.identity),
+      a.identity.user,
+    );
+    if (roleValidationResponse) return roleValidationResponse;
     const userId = dependencies.ids.next();
     const token = dependencies.tokens.next();
     await dependencies.users.save({
@@ -1007,10 +1074,8 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       isSuperAdmin: false,
       suspended: false,
     });
-    const roleIds = Array.isArray(input.roleIds) ? input.roleIds : [];
     for (const roleId of roleIds)
-      if (await dependencies.roles.findById(String(roleId)))
-        await dependencies.roles.assign(userId, String(roleId));
+      await dependencies.roles.assign(userId, roleId);
     const invitation = {
       id: dependencies.ids.next(),
       tenantId: tenantIdOf(a.identity),

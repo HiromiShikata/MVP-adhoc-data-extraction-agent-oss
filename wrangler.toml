@@ -24,6 +24,20 @@ remote = false
 binding = "FILES"
 bucket_name = "mvp-adhoc-data-extraction-agent-files"
 
+[[ratelimits]]
+name = "RATE_LIMIT_IP_AND_EMAIL"
+namespace_id = "1001"
+[ratelimits.simple]
+limit = 10
+period = 60
+
+[[ratelimits]]
+name = "RATE_LIMIT_IP"
+namespace_id = "1002"
+[ratelimits.simple]
+limit = 60
+period = 60
+
 [vars]
 WORKERS_AI_MODEL = "@cf/openai/gpt-oss-120b"
 GIT_COMMIT = "development"
@@ -47,6 +61,18 @@ binding = "AI"
 [[env.staging.r2_buckets]]
 binding = "FILES"
 bucket_name = "mvp-adhoc-data-extraction-agent-staging-files"
+[[env.staging.ratelimits]]
+name = "RATE_LIMIT_IP_AND_EMAIL"
+namespace_id = "1003"
+[env.staging.ratelimits.simple]
+limit = 10
+period = 60
+[[env.staging.ratelimits]]
+name = "RATE_LIMIT_IP"
+namespace_id = "1004"
+[env.staging.ratelimits.simple]
+limit = 60
+period = 60
 [env.staging.vars]
 WORKERS_AI_MODEL = "@cf/openai/gpt-oss-120b"
 GIT_COMMIT = "staging"
