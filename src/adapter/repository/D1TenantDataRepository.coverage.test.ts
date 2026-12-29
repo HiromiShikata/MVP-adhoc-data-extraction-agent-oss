@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { readMigrationSql } from "../sql/migrationSql.testSupport";
 import {
   tenantDataDeletionStatements,
   tenantDataExportTableNames,
 } from "./D1TenantDataRepository";
-import { readMigrationSql } from "../sql/migrationSql.testSupport";
 
 const migrationTenantTableNames = async () => {
   const migrationSql = await readMigrationSql();
@@ -27,8 +27,8 @@ const deletedTenantRecordsRetentionExemption = "deleted_tenant_records";
 describe("D1 tenant data repository migration coverage", () => {
   it("includes every migration tenant table in export and deletion coverage", async () => {
     const migrationTables = await migrationTenantTableNames();
-    const deletionTables = tenantDataDeletionStatements.map((statement) =>
-      statement.match(/DELETE FROM\s+([a-z_][a-z0-9_]*)/i)?.[1],
+    const deletionTables = tenantDataDeletionStatements.map(
+      (statement) => statement.match(/DELETE FROM\s+([a-z_][a-z0-9_]*)/i)?.[1],
     );
     const expectedDeletionTables = migrationTables.filter(
       (tableName) => tableName !== deletedTenantRecordsRetentionExemption,
