@@ -16,7 +16,7 @@ export type AuditLogListFilters = {
 };
 
 export type AuditLogListResult = {
-  records: (AuditLogRecord & { id: string })[];
+  records: (AuditLogRecord & { id: string; userName?: string | null })[];
   total: number;
 };
 

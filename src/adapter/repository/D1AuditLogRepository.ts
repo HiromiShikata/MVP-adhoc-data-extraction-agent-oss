@@ -60,7 +60,7 @@ export class D1AuditLogRepository implements AuditLogRepository {
       .first<{ total: number }>();
     const rows = await this.database
       .prepare(
-        `SELECT id, tenant_id, user_id, action, detail, occurred_at FROM audit_logs WHERE ${where} ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?`,
+        `SELECT id, tenant_id, user_id, action, detail, occurred_at, (SELECT display_name FROM users WHERE users.id = audit_logs.user_id) AS user_name FROM audit_logs WHERE ${where} ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?`,
       )
       .bind(...recordParameters, filters.limit, filters.offset)
       .all<Record<string, unknown>>();
@@ -72,6 +72,7 @@ export class D1AuditLogRepository implements AuditLogRepository {
         action: String(row.action),
         detail: String(row.detail),
         occurredAt: String(row.occurred_at),
+        userName: row.user_name === null ? null : String(row.user_name),
       })),
       total: Number(totalRow?.total ?? 0),
     };

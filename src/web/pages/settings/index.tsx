@@ -2,6 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { permissionItems } from "../../../domain/permission/permissionItems";
 import {
+  dataSourceScopeAvailability,
+  type RoleGrantScope,
+  type RoleGrantSelection,
+  roleGrantsFromSelections,
+} from "../../../domain/role/roleGrantSelection";
+import {
   api,
   getTenantSsoSettings,
   saveTenantSsoSettings,
@@ -10,8 +16,15 @@ import {
 import { Button } from "../../components/ui/button";
 import { Modal } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
+import { permissionAuditScreensEnabled } from "../../featureFlags";
+import { permissionLabel as japaneseRoleLabel } from "./adapter/presentation/permissionLabels";
+import { RoleCreateForm } from "./adapter/presentation/RoleCreateForm";
 import { SsoSettingsForm } from "./adapter/presentation/SsoSettingsForm";
 import { ssoSaveErrorMessage } from "./adapter/presentation/ssoSaveErrorMessage";
+import {
+  loadDataSourceOptions,
+  roleSaveBlockedByFailedSources,
+} from "./dataSourceOptions";
 
 type Role = {
   id: string;
@@ -25,6 +38,10 @@ type User = {
   displayName: string;
   suspended: boolean;
 };
+type DataSource = { id: string; name: string };
+
+const dataSourceSelectionValue = (scope: RoleGrantScope | undefined) =>
+  scope?.kind === "dataSource" ? scope.dataSourceId : "all";
 
 export const SettingsPage = ({
   kind,
@@ -48,6 +65,13 @@ export const SettingsPage = ({
     enforceSso: false,
   });
   const [ssoMessage, setSsoMessage] = useState<string | null>(null);
+  const [grantScopes, setGrantScopes] = useState<
+    Record<string, RoleGrantScope>
+  >({});
+  const [dataSources, setDataSources] = useState<DataSource[]>([]);
+  const [sourcesStatus, setSourcesStatus] = useState<"loaded" | "failed">(
+    "loaded",
+  );
   const load = useCallback(async () => {
     if (kind === "roles" || kind === "new-role" || kind === "invitations")
       setRoles((await api<{ roles: Role[] }>("/roles")).roles);
@@ -64,6 +88,13 @@ export const SettingsPage = ({
         enforceSso: settings.enforceSso ?? false,
       });
     }
+    if (kind === "new-role" && permissionAuditScreensEnabled) {
+      const options = await loadDataSourceOptions(
+        async () => (await api<{ sources: DataSource[] }>("/sources")).sources,
+      );
+      setDataSources(options.sources);
+      setSourcesStatus(options.status);
+    }
     if (kind === "invitations")
       setInvitations(
         (await api<{ invitations: Record<string, unknown>[] }>("/invitations"))
@@ -75,10 +106,85 @@ export const SettingsPage = ({
   }, [load]);
   const permissionLabel = (code: string) =>
     code === "requests.create-and-view" ? "依頼の作成と閲覧" : code;
+  if (kind === "new-role" && permissionAuditScreensEnabled) {
+    const saveRole = async () => {
+      await api(
+        "/roles",
+        send("POST", {
+          name,
+          grants: roleGrantsFromSelections(
+            grants.map(
+              (code): RoleGrantSelection => ({
+                code,
+                scope: grantScopes[code] ?? { kind: "all" },
+              }),
+            ),
+          ),
+        }),
+      );
+      navigate("/settings/roles");
+    };
+    return (
+      <RoleCreateForm
+        name={name}
+        rows={permissionItems.map((item) => ({
+          code: item.code,
+          label: japaneseRoleLabel(item.code),
+          kind: item.kind,
+          checked: grants.includes(item.code),
+          scopeValue: dataSourceSelectionValue(grantScopes[item.code]),
+        }))}
+        dataSources={dataSources}
+        specificDataSourceAvailable={
+          dataSourceScopeAvailability(sourcesStatus).specificDataSource
+        }
+        sourcesErrorMessage={
+          sourcesStatus === "failed"
+            ? "データ源の一覧を取得できませんでした。データ源の権限を含むロールは、一覧を取得できるまで保存できません"
+            : null
+        }
+        canSave={
+          !roleSaveBlockedByFailedSources(
+            sourcesStatus,
+            grants.flatMap((code) => {
+              const kind = permissionItems.find(
+                (item) => item.code === code,
+              )?.kind;
+              return kind ? [kind] : [];
+            }),
+          )
+        }
+        onNameChange={setName}
+        onCheckedChange={(code, checked) =>
+          setGrants((old) =>
+            checked
+              ? [...old, code]
+              : old.filter((existing) => existing !== code),
+          )
+        }
+        onScopeChange={(code, value) =>
+          setGrantScopes((old) => ({
+            ...old,
+            [code]:
+              value === "all"
+                ? { kind: "all" }
+                : { kind: "dataSource", dataSourceId: value },
+          }))
+        }
+        onSave={saveRole}
+        onCancel={() => navigate("/settings/roles")}
+      />
+    );
+  }
   if (kind === "new-role")
     return (
       <section>
         <h1>ロール作成</h1>
+        {permissionAuditScreensEnabled && sourcesStatus === "failed" && (
+          <p className="error">
+            データ源の一覧を取得できませんでした。データ源の権限を含むロールは、一覧を取得できるまで保存できません
+          </p>
+        )}
         <label htmlFor="role-name">
           ロール名
           <Input
@@ -89,29 +195,87 @@ export const SettingsPage = ({
           />
         </label>
         {permissionItems.map((item) => (
-          <label key={item.code}>
-            <input
-              type="checkbox"
-              aria-label={permissionLabel(item.code)}
-              checked={grants.includes(item.code)}
-              onChange={(e) =>
-                setGrants((old) =>
-                  e.target.checked
-                    ? [...old, item.code]
-                    : old.filter((x) => x !== item.code),
-                )
-              }
-            />
-            {permissionLabel(item.code)}
-          </label>
+          <div key={item.code}>
+            <label>
+              <input
+                type="checkbox"
+                aria-label={permissionLabel(item.code)}
+                checked={grants.includes(item.code)}
+                onChange={(e) =>
+                  setGrants((old) =>
+                    e.target.checked
+                      ? [...old, item.code]
+                      : old.filter((x) => x !== item.code),
+                  )
+                }
+              />
+              {permissionLabel(item.code)}
+            </label>
+            {permissionAuditScreensEnabled &&
+              item.kind === "dataSource" &&
+              grants.includes(item.code) && (
+                <label htmlFor={`grant-scope-${item.code}`}>
+                  {permissionLabel(item.code)}
+                  <select
+                    id={`grant-scope-${item.code}`}
+                    value={dataSourceSelectionValue(grantScopes[item.code])}
+                    onChange={(e) =>
+                      setGrantScopes((old) => ({
+                        ...old,
+                        [item.code]:
+                          e.target.value === "all"
+                            ? { kind: "all" }
+                            : {
+                                kind: "dataSource",
+                                dataSourceId: e.target.value,
+                              },
+                      }))
+                    }
+                  >
+                    <option value="all">すべてのデータ源</option>
+                    {dataSources.map((dataSource) => (
+                      <option
+                        key={dataSource.id}
+                        value={dataSource.id}
+                        disabled={
+                          !dataSourceScopeAvailability(sourcesStatus)
+                            .specificDataSource
+                        }
+                      >
+                        {dataSource.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+          </div>
         ))}
         <Button
+          disabled={
+            permissionAuditScreensEnabled &&
+            roleSaveBlockedByFailedSources(
+              sourcesStatus,
+              grants.flatMap((code) => {
+                const kind = permissionItems.find(
+                  (item) => item.code === code,
+                )?.kind;
+                return kind ? [kind] : [];
+              }),
+            )
+          }
           onClick={async () => {
             await api(
               "/roles",
               send("POST", {
                 name,
-                grants: grants.map((code) => ({ code, dataSourceId: null })),
+                grants: roleGrantsFromSelections(
+                  grants.map(
+                    (code): RoleGrantSelection => ({
+                      code,
+                      scope: grantScopes[code] ?? { kind: "all" },
+                    }),
+                  ),
+                ),
               }),
             );
             navigate("/settings/roles");

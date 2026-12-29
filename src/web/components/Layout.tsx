@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { permissionAuditScreensEnabled } from "../featureFlags";
 
 type Me = {
   name: string;
@@ -21,6 +22,9 @@ const settingsMenu = [
   ["招待", "/settings/invitations", "invitations.issue"],
   ["ロール", "/settings/roles", "roles.manage"],
   ["テナント設定", "/settings/tenant", "tenant-settings.manage"],
+  ...(permissionAuditScreensEnabled
+    ? ([["監査ログ", "/settings/audit-logs", "audit-logs.view"]] as const)
+    : []),
 ] as const;
 export const Layout = ({ me, children }: { me: Me; children: ReactNode }) => {
   const [open, setOpen] = useState(false);
