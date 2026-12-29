@@ -4,15 +4,7 @@
   "css": { "parser": { "tailwindDirectives": true } },
   "linter": { "enabled": true, "rules": { "recommended": true } },
   "files": {
-    "includes": [
-      "**",
-      "!.github/instructions/code-review.instructions.md",
-      "!.github/workflows/api-created_issue_pr.yml",
-      "!.github/workflows/ci-failure-issue-creator.yml",
-      "!.github/workflows/configs/commitlint.config.cjs",
-      "!.github/workflows/umino-project.yml",
-      "!renovate.json"
-    ]
+    "includes": ["**"]
   },
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true }
 }

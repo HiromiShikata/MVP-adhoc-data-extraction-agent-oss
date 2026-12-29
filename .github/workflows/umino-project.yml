@@ -321,7 +321,7 @@ jobs:
         id: nearform-linked-issues
         if: false
         with:
-          exclude-branches: 'release/**, dependabot/**, project-common/**'
+          exclude-branches: "release/**, dependabot/**, project-common/**"
           loose-matching: true
       - name: Check for bare issue-number shorthand
         id: bare-issue
