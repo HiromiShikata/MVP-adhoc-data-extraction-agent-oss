@@ -292,6 +292,66 @@ export const defineD1TenantDataRepositoryCases = (
     ]);
   });
 
+  it("exports SSO login attempts without secret material and exports tenant records", async () => {
+    const database = getDatabase();
+    await seed(database);
+    await database.batch([
+      database
+        .prepare(
+          "INSERT INTO sso_login_attempts (state_hash, tenant_id, nonce, code_verifier, expires_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(
+          "state-target",
+          "tenant-target",
+          "nonce-target",
+          "verifier-target",
+          "2026-01-01T01:00:00.000Z",
+        ),
+      database
+        .prepare(
+          "INSERT INTO tenant_exports (id, tenant_id, status, created_at, expires_at, file_key) VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(
+          "export-target",
+          "tenant-target",
+          "completed",
+          "2026-01-01T00:00:00.000Z",
+          "2026-04-01T00:00:00.000Z",
+          "tenant-target/export.csv",
+        ),
+    ]);
+
+    const repository = new D1TenantDataRepository(database);
+    const tables = await repository.exportTables("tenant-target");
+    const loginAttempts = tables.find(
+      (table) => table.name === "sso_login_attempts",
+    );
+    const tenantExports = tables.find(
+      (table) => table.name === "tenant_exports",
+    );
+
+    expect(loginAttempts?.columns).toEqual([
+      "state_hash",
+      "tenant_id",
+      "expires_at",
+    ]);
+    expect(loginAttempts?.rows).toEqual([
+      ["state-target", "tenant-target", "2026-01-01T01:00:00.000Z"],
+    ]);
+    expect(loginAttempts?.columns).not.toContain("nonce");
+    expect(loginAttempts?.columns).not.toContain("code_verifier");
+    expect(tenantExports?.rows).toEqual([
+      [
+        "export-target",
+        "tenant-target",
+        "completed",
+        "2026-01-01T00:00:00.000Z",
+        "2026-04-01T00:00:00.000Z",
+        "tenant-target/export.csv",
+      ],
+    ]);
+  });
+
   it("deletes sessions before their tenant users", async () => {
     const database = getDatabase();
     await seed(database);
