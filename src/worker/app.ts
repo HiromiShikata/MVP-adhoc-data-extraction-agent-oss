@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { toCsv } from "../domain/csv/toCsv";
 import { isAllowedImportUrl } from "../domain/import/allowedImportHosts";
+import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
 import { notifyOperatorImmediately } from "../domain/operatorNotice/notifyOperator";
 import {
   canPerform,
@@ -96,6 +97,20 @@ const answerCitations = async (
         new Date().toISOString(),
     },
   ];
+};
+const findInvitationByRawToken = async (
+  dependencies: Dependencies,
+  rawToken: string,
+) => {
+  const invitation =
+    await dependencies.accountInvitations.findByTokenHash(rawToken);
+  if (invitation) return { invitation, lookupToken: rawToken };
+  const tokenHash = await invitationTokenHash(rawToken);
+  const hashedInvitation =
+    await dependencies.accountInvitations.findByTokenHash(tokenHash);
+  return hashedInvitation
+    ? { invitation: hashedInvitation, lookupToken: tokenHash }
+    : null;
 };
 const auditDetail = (
   targetType: string,
@@ -410,8 +425,16 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     }
     const input = await bodyOf(c.req.raw);
     const rawToken = c.req.param("token");
-    const invitation =
-      await dependencies.accountInvitations.findByTokenHash(rawToken);
+    const invitationLookup = await findInvitationByRawToken(
+      dependencies,
+      rawToken,
+    );
+    const invitation = invitationLookup?.invitation ?? null;
+    if (
+      invitation?.tokenHash.startsWith("sha256:") &&
+      invitation.tokenHash === rawToken
+    )
+      return jsonError("NOT_FOUND", "Invitation not found", 404);
     const invitedUser = invitation
       ? await dependencies.users.findById(invitation.userId)
       : null;
@@ -428,7 +451,21 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       return plainError("sso_required", 403);
     const result = await acceptAccountInvitation(
       {
-        invitations: dependencies.accountInvitations,
+        invitations:
+          invitationLookup && invitationLookup.lookupToken !== rawToken
+            ? {
+                save: dependencies.accountInvitations.save.bind(
+                  dependencies.accountInvitations,
+                ),
+                findByTokenHash: async (token) =>
+                  token === rawToken
+                    ? invitation
+                    : dependencies.accountInvitations.findByTokenHash(token),
+                markUsed: dependencies.accountInvitations.markUsed.bind(
+                  dependencies.accountInvitations,
+                ),
+              }
+            : dependencies.accountInvitations,
         users: dependencies.users,
         passwordHasher: dependencies.passwordHasher,
       },
@@ -483,8 +520,16 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       if (!result.success) return rateLimitResponse();
     }
     const rawToken = c.req.param("token");
-    const invitation =
-      await dependencies.accountInvitations.findByTokenHash(rawToken);
+    const invitationLookup = await findInvitationByRawToken(
+      dependencies,
+      rawToken,
+    );
+    const invitation = invitationLookup?.invitation ?? null;
+    if (
+      invitation?.tokenHash.startsWith("sha256:") &&
+      invitation.tokenHash === rawToken
+    )
+      return jsonError("NOT_FOUND", "Invitation not found", 404);
     if (!invitation) return jsonError("NOT_FOUND", "Invitation not found", 404);
     if (invitation.usedAt || invitation.expiresAt <= now())
       return jsonError("GONE", "Invitation is no longer usable", 410);
@@ -1079,7 +1124,7 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       id: dependencies.ids.next(),
       tenantId: tenantIdOf(a.identity),
       userId,
-      tokenHash: await dependencies.passwordHasher.hashPassword(token),
+      tokenHash: await invitationTokenHash(token),
       expiresAt: new Date(
         Date.parse(now()) + 72 * 60 * 60 * 1000,
       ).toISOString(),
@@ -1432,7 +1477,7 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       id: dependencies.ids.next(),
       tenantId: tenant.id,
       userId,
-      tokenHash: await dependencies.passwordHasher.hashPassword(token),
+      tokenHash: await invitationTokenHash(token),
       expiresAt: new Date(
         Date.parse(now()) + 72 * 60 * 60 * 1000,
       ).toISOString(),
