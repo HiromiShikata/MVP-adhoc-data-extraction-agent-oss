@@ -23,8 +23,6 @@ export type CreateTenantExportResult =
   | { kind: "retentionEnded" }
   | { kind: "created"; export: TenantExport };
 
-// Records the export as creating first, then completes it once the archive is stored.
-// A failed write leaves the record in creating, so it is never offered for download.
 export const createTenantExport = async (
   dependencies: CreateDependencies,
   input: CreateInput,

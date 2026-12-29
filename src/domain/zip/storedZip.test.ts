@@ -4,8 +4,6 @@ import { crc32, createStoredZip } from "./storedZip";
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
-// Reads the archive back with the ZIP format rules (end record, central
-// directory, local headers) so the test asserts what a real unzip would see.
 const readStoredZip = (bytes: Uint8Array) => {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const endOffset = bytes.byteLength - 22;

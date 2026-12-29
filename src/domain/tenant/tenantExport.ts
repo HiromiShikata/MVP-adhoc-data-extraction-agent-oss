@@ -21,7 +21,6 @@ export const tenantExportExpiresAt = (createdAtIso: string): string => {
   ).toISOString();
 };
 
-// The key is under tenants/{tenantId}/ so the daily tenant file deletion removes it too.
 export const tenantExportFileKey = (tenantId: string, exportId: string) =>
   `tenants/${tenantId}/exports/${exportId}.zip`;
 

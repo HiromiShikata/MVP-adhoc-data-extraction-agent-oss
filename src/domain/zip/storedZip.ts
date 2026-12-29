@@ -21,7 +21,6 @@ export const crc32 = (bytes: Uint8Array): number => {
   return (crc ^ 0xffffffff) >>> 0;
 };
 
-// Writes a ZIP archive whose entries are stored without compression.
 export const createStoredZip = (entries: ZipEntry[]): Uint8Array => {
   const parts: Uint8Array[] = [];
   const centralParts: Uint8Array[] = [];
