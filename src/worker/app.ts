@@ -159,7 +159,7 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     );
   const twoFactorRepository = dependencies.twoFactor;
   const cipher = dependencies.cipher;
-  const twoFactorEnabled = dependencies.twoFactorEnabled ?? true;
+  const twoFactorEnabled = dependencies.twoFactorEnabled ?? false;
   const app = new Hono();
   app.use("*", async (c, next) => {
     await next();
