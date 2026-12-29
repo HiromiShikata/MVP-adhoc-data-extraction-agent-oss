@@ -79,6 +79,7 @@ const productionApp = (database: D1Database) =>
   createWorkerApp({
     ...productionDependencies(database),
     gitCommit: "test",
+    twoFactorEnabled: true,
   } as never);
 
 const passwordChallenge = async (app: ReturnType<typeof productionApp>) => {
@@ -211,6 +212,7 @@ describe("two-factor enrollment under production wiring", () => {
       const app = createWorkerApp({
         ...productionDeps,
         gitCommit: "test",
+        twoFactorEnabled: true,
       } as never);
       const racingTokens: string[] = [];
       for (let index = 0; index < raceCount; index += 1)
@@ -282,6 +284,7 @@ describe("two-factor enrollment under production wiring", () => {
       const app = createWorkerApp({
         ...productionDeps,
         gitCommit: "test",
+        twoFactorEnabled: true,
         clock: { now: () => new Date(clock.ms).toISOString() },
       } as never);
       for (let guess = 1; guess <= failureLimit; guess += 1) {

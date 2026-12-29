@@ -65,7 +65,10 @@ describe("two-factor attempt limit per user", () => {
   it("refuses a challenge issued before the limit, even with the correct code, once five wrong codes came from fresh logins", async () => {
     const failuresToLock = 5;
     const dependencies = await setup(false, true);
-    const app = createWorkerApp(dependencies as never);
+    const app = createWorkerApp({
+      ...dependencies,
+      twoFactorEnabled: true,
+    } as never);
     const earlier = await (await passwordLogin(app)).json<{
       twoFactor: { challengeToken: string };
     }>();
@@ -157,7 +160,10 @@ describe("two-factor login responses", () => {
     ];
     for (const probe of probes) {
       const dependencies = await setup(probe.twoFactorRequired, probe.enabled);
-      const app = createWorkerApp(dependencies as never);
+      const app = createWorkerApp({
+        ...dependencies,
+        twoFactorEnabled: true,
+      } as never);
       const body = await probe.readBody(app);
       expect(body, probe.name).toHaveProperty("user");
       expect(containsKeyAtAnyDepth(body, "passwordHash"), probe.name).toBe(
@@ -178,7 +184,11 @@ describe("two-factor required dependencies", () => {
     const rowsThatBuild = missingRows
       .filter((row) => {
         try {
-          createWorkerApp({ ...dependencies, ...row.override } as never);
+          createWorkerApp({
+            ...dependencies,
+            twoFactorEnabled: true,
+            ...row.override,
+          } as never);
           return true;
         } catch {
           return false;
@@ -192,7 +202,10 @@ describe("two-factor required dependencies", () => {
 describe("two-factor enrollment secret storage", () => {
   it("persists the enrollment secret encrypted, never as the Base32 value returned to the user", async () => {
     const dependencies = await setup(false, false);
-    const app = createWorkerApp(dependencies as never);
+    const app = createWorkerApp({
+      ...dependencies,
+      twoFactorEnabled: true,
+    } as never);
     const session = cookieFrom(await passwordLogin(app));
     const enrollment = await requestJson(app, "/api/me/two-factor/setup", {
       method: "POST",

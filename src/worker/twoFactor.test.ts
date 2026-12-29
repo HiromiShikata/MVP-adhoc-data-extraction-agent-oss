@@ -14,7 +14,7 @@ import {
 const setup = async (
   twoFactorRequired = false,
   enabled = false,
-  twoFactorEnabled = true,
+  twoFactorEnabled?: boolean,
 ) => {
   const dependencies = createInMemoryDependencies();
   await dependencies.tenants.save({
@@ -44,8 +44,10 @@ const setup = async (
       lastUsedStep: null,
     });
   }
-  (dependencies as { twoFactorEnabled?: boolean }).twoFactorEnabled =
-    twoFactorEnabled;
+  if (twoFactorEnabled !== undefined) {
+    (dependencies as { twoFactorEnabled?: boolean }).twoFactorEnabled =
+      twoFactorEnabled;
+  }
   return dependencies;
 };
 
@@ -95,7 +97,7 @@ const wrongGuess = (
 
 describe("two-factor worker HTTP API", () => {
   it("returns ten recovery codes and stores only their normalized hashes during setup", async () => {
-    const dependencies = await setup(false, false);
+    const dependencies = await setup(false, false, true);
     const app = createWorkerApp(dependencies as never);
     const session = cookieFrom(await passwordLogin(app));
     const response = await requestJson(app, "/api/me/two-factor/setup", {
@@ -142,8 +144,54 @@ describe("two-factor worker HTTP API", () => {
     expect(cookieFrom(response)).toMatch(/^session=/);
   });
 
-  it("accepts a recovery code once at login and records its audit action", async () => {
+  it("defaults two-factor authentication to off when the setting is absent", async () => {
     const dependencies = await setup(false, true);
+    const app = createWorkerApp(dependencies as never);
+    const login = await passwordLogin(app);
+    expect(login.status).toBe(200);
+    expect(cookieFrom(login)).toMatch(/^session=/);
+    expect(await login.json()).not.toHaveProperty("twoFactor");
+
+    const routes: { method: string; path: string; body?: unknown }[] = [
+      { method: "GET", path: "/api/me/two-factor" },
+      { method: "POST", path: "/api/me/two-factor/setup" },
+      {
+        method: "POST",
+        path: "/api/me/two-factor/enable",
+        body: { code: "000000" },
+      },
+      {
+        method: "POST",
+        path: "/api/me/two-factor/disable",
+        body: { code: "000000" },
+      },
+      {
+        method: "POST",
+        path: "/api/auth/two-factor/verify",
+        body: { challengeToken: "unknown-challenge", code: "000000" },
+      },
+    ];
+    for (const route of routes) {
+      const actual = await requestJson(app, route.path, route);
+      const unknown = await requestJson(
+        app,
+        "/api/no-such-route-for-default-two-factor-check",
+        route,
+      );
+      expect({
+        status: actual.status,
+        contentType: actual.headers.get("content-type"),
+        body: await actual.text(),
+      }).toEqual({
+        status: unknown.status,
+        contentType: unknown.headers.get("content-type"),
+        body: await unknown.text(),
+      });
+    }
+  });
+
+  it("accepts a recovery code once at login and records its audit action", async () => {
+    const dependencies = await setup(false, true, true);
     const recoveryCode = "a7k2-9mzq";
     dependencies.twoFactor.recoveryCodes.set(
       "user-1",
@@ -173,7 +221,7 @@ describe("two-factor worker HTTP API", () => {
   });
 
   it("counts wrong recovery codes toward the five-attempt login lockout", async () => {
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     const app = createWorkerApp(dependencies as never);
     for (let attempt = 1; attempt <= 5; attempt += 1) {
       const response = await requestJson(app, "/api/auth/two-factor/verify", {
@@ -188,7 +236,7 @@ describe("two-factor worker HTTP API", () => {
     expect((await passwordLogin(app)).status).toBe(429);
   });
   it("requires a verification challenge at login and completes TOTP without a two-factor audit entry", async () => {
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     const app = createWorkerApp(dependencies as never);
     const login = await requestJson(app, "/api/auth/login", {
       method: "POST",
@@ -224,7 +272,7 @@ describe("two-factor worker HTTP API", () => {
   });
 
   it("issues a session at password login for a user without a second factor, even when the legacy tenant flag is set", async () => {
-    const dependencies = await setup(true, false);
+    const dependencies = await setup(true, false, true);
     const app = createWorkerApp(dependencies as never);
     const login = await passwordLogin(app);
     expect(login.status).toBe(200);
@@ -235,7 +283,7 @@ describe("two-factor worker HTTP API", () => {
   });
 
   it("refuses setup without a session and returns no secret", async () => {
-    const dependencies = await setup(true, false);
+    const dependencies = await setup(true, false, true);
     const app = createWorkerApp(dependencies as never);
     const setupWithoutSession = await requestJson(
       app,
@@ -289,7 +337,7 @@ describe("two-factor worker HTTP API", () => {
 
   it("counts each wrong second-factor guess and locks the user on the fifth", async () => {
     const failureLimit = 5;
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     const app = createWorkerApp(dependencies as never);
     for (let guess = 1; guess <= failureLimit; guess += 1) {
       const challengeToken = await passwordChallenge(app);
@@ -315,7 +363,7 @@ describe("two-factor worker HTTP API", () => {
   });
 
   it("clears the failure count when a correct second-factor code is accepted before the limit", async () => {
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     const app = createWorkerApp(dependencies as never);
     for (let guess = 1; guess <= 3; guess += 1) {
       const wrong = await requestJson(app, "/api/auth/two-factor/verify", {
@@ -345,7 +393,7 @@ describe("two-factor worker HTTP API", () => {
       { name: "failed", code: "wrong", expectedStatus: 401, entries: 0 },
     ];
     for (const testCase of cases) {
-      const dependencies = await setup(false, true);
+      const dependencies = await setup(false, true, true);
       const app = createWorkerApp(dependencies as never);
       const verified = await requestJson(app, "/api/auth/two-factor/verify", {
         method: "POST",
@@ -369,7 +417,7 @@ describe("two-factor worker HTTP API", () => {
   });
 
   it("locks a user for a period after five wrong codes, even across new logins", async () => {
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     const app = createWorkerApp(dependencies as never);
     const login = async () =>
       requestJson(app, "/api/auth/login", {
@@ -397,7 +445,7 @@ describe("two-factor worker HTTP API", () => {
   it("locks the user for exactly 15 minutes from the fifth wrong code and admits a login at expiry", async () => {
     const startMs = Date.parse("2026-01-01T00:00:00.000Z");
     const clock = { ms: startMs };
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     dependencies.clock.now = () => new Date(clock.ms).toISOString();
     const app = createWorkerApp(dependencies as never);
     for (let guess = 1; guess <= 5; guess += 1) {
@@ -416,7 +464,7 @@ describe("two-factor worker HTTP API", () => {
   it("keeps the failure count across days and new logins, since only a successful second-factor verification resets it", async () => {
     const startMs = Date.parse("2026-01-01T00:00:00.000Z");
     const clock = { ms: startMs };
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     dependencies.clock.now = () => new Date(clock.ms).toISOString();
     const app = createWorkerApp(dependencies as never);
     for (let guess = 1; guess <= 3; guess += 1) {
@@ -437,7 +485,7 @@ describe("two-factor worker HTTP API", () => {
   it("re-locks at once on a single wrong code after the lock expires", async () => {
     const startMs = Date.parse("2026-01-01T00:00:00.000Z");
     const clock = { ms: startMs };
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     dependencies.clock.now = () => new Date(clock.ms).toISOString();
     const app = createWorkerApp(dependencies as never);
     for (let guess = 1; guess <= 5; guess += 1)
@@ -457,7 +505,7 @@ describe("two-factor worker HTTP API", () => {
   it("admits the correct code at the first lock's expiry and issues a session", async () => {
     const startMs = Date.parse("2026-01-01T00:00:00.000Z");
     const clock = { ms: startMs };
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     dependencies.clock.now = () => new Date(clock.ms).toISOString();
     const app = createWorkerApp(dependencies as never);
     for (let guess = 1; guess <= 5; guess += 1)
@@ -482,7 +530,7 @@ describe("two-factor worker HTTP API", () => {
   it("refuses a wrong code after expiry with 401, sets a 30-minute lock, and a correct code is refused 29 minutes later but admitted 31 minutes later", async () => {
     const startMs = Date.parse("2026-01-01T00:00:00.000Z");
     const clock = { ms: startMs };
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     dependencies.clock.now = () => new Date(clock.ms).toISOString();
     const app = createWorkerApp(dependencies as never);
     for (let guess = 1; guess <= 5; guess += 1)
@@ -514,7 +562,7 @@ describe("two-factor worker HTTP API", () => {
   });
 
   it("clears the attempt count and the lock on a correct code, so five further wrong codes are needed before the next lock", async () => {
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     const app = createWorkerApp(dependencies as never);
     for (let guess = 1; guess <= 4; guess += 1)
       expect(
@@ -545,7 +593,7 @@ describe("two-factor worker HTTP API", () => {
   it("doubles the lock duration on each further lock from 15 minutes and caps it at 24 hours", async () => {
     const expectedLockMinutes = [15, 30, 60, 120, 240, 480, 960, 1440, 1440];
     const clock = { ms: Date.parse("2026-01-01T00:00:00.000Z") };
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     dependencies.clock.now = () => new Date(clock.ms).toISOString();
     const app = createWorkerApp(dependencies as never);
     const durations: number[] = [];
@@ -569,7 +617,7 @@ describe("two-factor worker HTTP API", () => {
   }, 120_000);
 
   it("omits password hashes from successful two-factor verification", async () => {
-    const dependencies = await setup(false, true);
+    const dependencies = await setup(false, true, true);
     const app = createWorkerApp(dependencies as never);
     const login = await requestJson(app, "/api/auth/login", {
       method: "POST",
@@ -596,7 +644,7 @@ describe("two-factor worker HTTP API", () => {
   });
 
   it("enrolls from the signed-in settings page, enables and disables with TOTP codes, and records the enable audit entry", async () => {
-    const dependencies = await setup();
+    const dependencies = await setup(false, false, true);
     const app = createWorkerApp(dependencies as never);
     const login = await requestJson(app, "/api/auth/login", {
       method: "POST",
@@ -637,7 +685,7 @@ describe("two-factor worker HTTP API", () => {
   });
 
   it("accepts a recovery code when disabling two-factor authentication", async () => {
-    const dependencies = await setup();
+    const dependencies = await setup(false, false, true);
     const app = createWorkerApp(dependencies as never);
     const session = cookieFrom(await passwordLogin(app));
     const setupResponse = await requestJson(app, "/api/me/two-factor/setup", {
@@ -665,7 +713,7 @@ describe("two-factor worker HTTP API", () => {
   it("locks disable attempts after five wrong codes and accepts the correct code after expiry", async () => {
     const startMs = Date.parse("2026-01-01T00:00:00.000Z");
     const clock = { ms: startMs };
-    const dependencies = await setup();
+    const dependencies = await setup(false, false, true);
     dependencies.clock.now = () => new Date(clock.ms).toISOString();
     const app = createWorkerApp(dependencies as never);
     const session = cookieFrom(await passwordLogin(app));
@@ -721,7 +769,7 @@ describe("two-factor worker HTTP API", () => {
   it("locks enrollment confirmation after five wrong codes and accepts the correct code after expiry", async () => {
     const startMs = Date.parse("2026-01-01T00:00:00.000Z");
     const clock = { ms: startMs };
-    const dependencies = await setup();
+    const dependencies = await setup(false, false, true);
     dependencies.clock.now = () => new Date(clock.ms).toISOString();
     const app = createWorkerApp(dependencies as never);
     const session = cookieFrom(await passwordLogin(app));
@@ -765,7 +813,7 @@ describe("two-factor worker HTTP API", () => {
   });
 
   it("exposes tenant setting and status and rejects invalid challenge/code paths", async () => {
-    const dependencies = await setup();
+    const dependencies = await setup(false, false, true);
     const app = createWorkerApp(dependencies as never);
     const response = await requestJson(app, "/api/auth/two-factor/verify", {
       method: "POST",
