@@ -33,7 +33,7 @@ Cloudflare bindings and credentials are supplied through environment variables a
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`                      | Secrets                               | Credentials for sending mail through SES.                                                                                                   |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`                   | Environment and secret for deployment | Cloudflare account and API token used by Wrangler.                                                                                          |
 | `SES_TEST_ENDPOINT`                                               | Local only                            | Base URL of an SES-compatible server for the integration tests.                                                                             |
-| `E2E_BASE_URL`, `E2E_SUPERADMIN_EMAIL`, `E2E_SUPERADMIN_PASSWORD` | End-to-end test only                  | The deployed app under test and a SuperAdmin account on it.                                                                                 |
+| `E2E_BASE_URL`, `E2E_SUPERADMIN_EMAIL`, `E2E_SUPERADMIN_PASSWORD` | End-to-end test only                  | The app under test and a SuperAdmin on it. `e2e/environment/run-flags.mjs` sets these for the local stacks.                                 |
 | `E2E_STORE_FIXTURE_ORIGIN`                                        | End-to-end test only                  | HTTPS origin that serves the pages in `e2e/fixtures/`. Its host must be listed in `ALLOWED_IMPORT_HOSTS` on the target.                     |
 
 ## Local development
@@ -61,11 +61,35 @@ SES_TEST_ENDPOINT=http://127.0.0.1:5055 npm run test:integration
 
 ## End-to-end tests
 
-The Playwright spec in `e2e/` drives a deployed environment through its UI. It imports four fixture pages from `e2e/fixtures/` through `E2E_STORE_FIXTURE_ORIGIN`.
+`npm run e2e` runs the Playwright suite against two local stacks. It needs no Cloudflare, AWS, or Stripe account.
+
+- `on`: every setting listed in `e2e/flags-on.txt` is ON.
+- `off`: every setting is at its default, OFF.
+
+Each stack is a `wrangler dev` process with its own fresh local D1 (every file in `migrations/` applied, one SuperAdmin seeded) and local R2. Mail goes to a fake SES endpoint that keeps the messages, and the import fixtures are served over local HTTPS. The runner writes `wrangler.e2e.toml` (the `wrangler.toml` without its `[ai]` table) and `.e2e/`; both are git-ignored.
+
+The Playwright projects are:
+
+- `flags-on`: every spec except `*-disabled.spec.ts` and `e2e/ai-question.spec.ts`.
+- `flags-off`: the `*-disabled.spec.ts` specs and `e2e/slice1.spec.ts`. The baseline journey must pass in both stacks.
+
+Run once per machine first: `npx playwright install chromium`.
 
 ```sh
-npx playwright test
+npm run e2e          # start both stacks, run both projects, stop the stacks
+npm run e2e:serve    # start both stacks and keep them running
 ```
+
+### Adding a feature
+
+1. Add the Worker setting name to `e2e/flags-on.txt`, one per line. Read it in the Worker as `NAME` and in the web build as `import.meta.env.VITE_NAME`. The runner sets both to `true` for the ON stack only.
+2. Name a feature spec `e2e/<feature>.spec.ts`, which runs in `flags-on`. Name a spec that checks the feature is hidden while OFF `e2e/<feature>-disabled.spec.ts`, which runs in `flags-off`.
+3. If a spec reads its own switch from the environment, set it in `specSwitches` in `e2e/environment/run-flags.mjs`.
+4. Do not use `if` or early returns in a spec. Select the project by file name instead.
+
+### Not run in CI
+
+`e2e/ai-question.spec.ts` needs a real Cloudflare Workers AI account. The local Worker cannot run its AI binding without one, and stubbing the model would replace the answer the scenario is meant to check. The scenario runs only against a deployed environment with `npx playwright test e2e/ai-question.spec.ts`, with `E2E_BASE_URL` and the `E2E_*` variables set. Its setup is shared with `slice1.spec.ts` through `e2e/support/owner-with-store.ts`.
 
 ## Storybook
 
