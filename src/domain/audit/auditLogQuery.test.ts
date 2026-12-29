@@ -270,7 +270,7 @@ describe("audit log next offset", () => {
 });
 
 describe("audit log action codes", () => {
-  it("lists exactly the 24 audit action codes", () => {
+  it("lists exactly the 27 audit action codes", () => {
     const expected = [
       "admin.tenant.create",
       "admin.tenant.enter",
@@ -291,7 +291,10 @@ describe("audit log action codes", () => {
       "source.update",
       "source.view",
       "spot-support.update",
+      "sso.login.failure",
+      "sso.login.success",
       "tenant.settings.update",
+      "tenant.sso.update",
       "term.create",
       "term.update",
       "user.create",
