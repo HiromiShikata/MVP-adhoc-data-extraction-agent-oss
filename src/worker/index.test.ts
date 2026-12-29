@@ -10,6 +10,7 @@ const authenticatedEnvironment = async (
     DB: await createInMemoryD1Database(),
     AI: {} as Ai,
     FILES: {} as R2Bucket,
+    ALLOW_UNLIMITED_ENTRY_FOR_LOCAL_DEVELOPMENT: "true",
     ...(allowedImportHosts === undefined
       ? {}
       : { ALLOWED_IMPORT_HOSTS: allowedImportHosts }),
