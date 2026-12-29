@@ -5,9 +5,11 @@ import type { LoginForm as LoginFormValues } from "../../domain/Login";
 export const LoginForm = ({
   error,
   onSubmit,
+  passwordResetEnabled = false,
 }: {
   error: string;
   onSubmit: (values: LoginFormValues) => void;
+  passwordResetEnabled?: boolean;
 }) => {
   const [values, setValues] = useState<LoginFormValues>({
     email: "",
@@ -53,9 +55,11 @@ export const LoginForm = ({
       <Button className="w-full" type="submit">
         ログイン
       </Button>
-      <div className="text-right text-sm text-blue-600">
-        パスワードを忘れた場合
-      </div>
+      {passwordResetEnabled && (
+        <div className="text-right text-sm text-blue-600">
+          <a href="/password/reset">パスワードを忘れた方</a>
+        </div>
+      )}
     </form>
   );
 };

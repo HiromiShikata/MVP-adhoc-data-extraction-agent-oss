@@ -34,6 +34,10 @@ import type {
   ImportedRowRepository,
 } from "../domain/usecase/adapter-interface/repository/ImportedRowRepository";
 import type {
+  PasswordResetTokenRecord,
+  PasswordResetTokenRepository,
+} from "../domain/usecase/adapter-interface/repository/PasswordResetTokenRepository";
+import type {
   AnswerRecord,
   QuestionRecord,
   QuestionRepository,
@@ -169,6 +173,45 @@ class MemorySessionRepository implements SessionRepository {
       if (record && record.tokenHash === tokenHash)
         this.records.splice(index, 1);
     }
+  }
+  async revokeAllForUser(userId: string) {
+    for (let index = this.records.length - 1; index >= 0; index -= 1) {
+      if (this.records[index]?.userId === userId) this.records.splice(index, 1);
+    }
+  }
+}
+class MemoryPasswordResetTokenRepository
+  implements PasswordResetTokenRepository
+{
+  constructor(readonly records: PasswordResetTokenRecord[]) {}
+  async save(record: PasswordResetTokenRecord) {
+    this.records.push(record);
+  }
+  async findByTokenHash(tokenHash: string) {
+    return (
+      this.records.find((record) => record.tokenHash === tokenHash) ?? null
+    );
+  }
+  async latestRequestedAtForUser(userId: string) {
+    return (
+      this.records
+        .filter((record) => record.userId === userId)
+        .sort((left, right) =>
+          right.requestedAt.localeCompare(left.requestedAt),
+        )[0]?.requestedAt ?? null
+    );
+  }
+  async invalidateUnusedForUser(userId: string, usedAtIso: string) {
+    for (const record of this.records) {
+      if (record.userId === userId && record.usedAt === null)
+        record.usedAt = usedAtIso;
+    }
+  }
+  async markUsed(id: string, usedAtIso: string) {
+    const record = this.records.find((item) => item.id === id);
+    if (!record || record.usedAt !== null) return false;
+    record.usedAt = usedAtIso;
+    return true;
   }
 }
 class MemoryInvitationRepository implements InvitationListRepository {
@@ -546,6 +589,7 @@ export const createInMemoryDependencies = () => {
     sessions: new MemorySessionRepository(state.sessions, () =>
       dependencies.clock.now(),
     ),
+    passwordResetTokens: new MemoryPasswordResetTokenRepository([]),
     accountInvitations: new MemoryInvitationRepository(
       state.invitations,
       testPasswordHasher,
@@ -575,6 +619,8 @@ export const createInMemoryDependencies = () => {
     mailFrom: null,
     allowUnlimitedEntryForLocalDevelopment: true,
     allowedImportHosts: ["www.example-brand.test"],
+    passwordResetEnabled: false,
+    publicBaseUrl: null,
     model,
     modelCalls,
     importPage,

@@ -10,6 +10,7 @@ import { D1DataSourceRepository } from "../adapter/repository/D1DataSourceReposi
 import { D1FileImportRepository } from "../adapter/repository/D1FileImportRepository";
 import { D1ImportedRowRepository } from "../adapter/repository/D1ImportedRowRepository";
 import { D1OperatorErrorRecordRepository } from "../adapter/repository/D1OperatorErrorRecordRepository";
+import { D1PasswordResetTokenRepository } from "../adapter/repository/D1PasswordResetTokenRepository";
 import { D1QuestionRepository } from "../adapter/repository/D1QuestionRepository";
 import { D1RoleRepository } from "../adapter/repository/D1RoleRepository";
 import { D1RuleRepository } from "../adapter/repository/D1RuleRepository";
@@ -53,6 +54,8 @@ type Environment = {
   RATE_LIMIT_IP_AND_EMAIL?: RateLimitBinding;
   RATE_LIMIT_IP?: RateLimitBinding;
   ALLOW_UNLIMITED_ENTRY_FOR_LOCAL_DEVELOPMENT?: string;
+  PASSWORD_RESET_ENABLED?: string;
+  PUBLIC_BASE_URL?: string;
 };
 const secretCipherFrom = (
   keyBase64: string | undefined,
@@ -73,6 +76,7 @@ export const dependencies = (
 ) => ({
   users: new D1UserRepository(environment.DB),
   sessions: new D1SessionRepository(environment.DB),
+  passwordResetTokens: new D1PasswordResetTokenRepository(environment.DB),
   dataSources: new D1DataSourceRepository(environment.DB),
   questions: new D1QuestionRepository(environment.DB),
   model: new WorkersAiModel({
@@ -132,6 +136,8 @@ export const dependencies = (
         },
       }
     : {}),
+  passwordResetEnabled: environment.PASSWORD_RESET_ENABLED === "true",
+  publicBaseUrl: environment.PUBLIC_BASE_URL ?? null,
 });
 export type WorkerDependencies = ReturnType<typeof dependencies>;
 
@@ -157,6 +163,7 @@ export const fetchWorker = (
   request: Request,
   environment: Environment,
   overrides: DependencyOverrides = {},
+  executionContext?: ExecutionContext,
 ) =>
   createWorkerApp({
     ...dependencies(environment, overrides),
@@ -165,11 +172,11 @@ export const fetchWorker = (
       ...parseAllowedImportHosts(environment.ALLOWED_IMPORT_HOSTS),
     ],
     gitCommit: environment.GIT_COMMIT ?? "development",
-  }).fetch(request);
+  }).fetch(request, undefined, executionContext);
 
 export default {
   scheduled,
-  fetch(request: Request, environment: Environment) {
-    return fetchWorker(request, environment);
+  fetch(request: Request, environment: Environment, context: ExecutionContext) {
+    return fetchWorker(request, environment, {}, context);
   },
 };

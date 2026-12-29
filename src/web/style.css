@@ -309,6 +309,38 @@ th {
 .login-card .button {
   width: 100%;
 }
+.password-reset-request-card {
+  min-height: 352px;
+}
+.password-reset-new-card {
+  min-height: 400px;
+}
+.password-reset-card a[href] {
+  color: #0000ee;
+  font-size: 16px;
+  text-decoration: underline;
+}
+.password-reset-card h1 {
+  font-weight: 700;
+  color: #1e2973;
+  margin-bottom: 24px;
+}
+.password-reset-card label {
+  margin-bottom: 28px;
+}
+.password-reset-new-card label {
+  margin-bottom: 32px;
+}
+.password-reset-new-card label:last-of-type {
+  margin-bottom: 28px;
+}
+.password-reset-card input {
+  height: 44px;
+  background: #fff;
+}
+.password-reset-card button[type="submit"] {
+  font-weight: 700;
+}
 .center {
   min-height: 100vh;
   display: grid;

@@ -4,7 +4,8 @@ export class ApiError extends Error {
   constructor(
     readonly code: string | null,
     message: string,
-    readonly status?: number,
+    readonly status: number | null = null,
+    readonly errorCode: string | null = null,
   ) {
     super(message);
   }
@@ -18,13 +19,20 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, browserInit);
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as {
-      error?: string | { message?: string };
+      error?: string | { code?: unknown; message?: string };
     } | null;
     const error = body?.error;
+    const errorCode =
+      typeof error === "object" &&
+      error !== null &&
+      typeof error.code === "string"
+        ? error.code
+        : null;
     throw new ApiError(
       typeof error === "string" ? error : null,
       (typeof error === "object" && error?.message) || "通信に失敗しました",
       response.status,
+      errorCode,
     );
   }
   return response.status === 204
