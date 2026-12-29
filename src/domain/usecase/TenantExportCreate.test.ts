@@ -131,7 +131,7 @@ describe("createTenantExport", () => {
     expect(archive).not.toContain("secret-hash");
   });
 
-  it("leaves the export in creating and never completes it when the file write fails", async () => {
+  it("does not save an export when the file write fails", async () => {
     const { dependencies, exports } = fakes({
       contractEndedAt: null,
       failPut: true,
@@ -143,6 +143,6 @@ describe("createTenantExport", () => {
         nowIso: dayAfterContractEnd(10),
       }),
     ).rejects.toThrow("R2 unavailable");
-    expect(exports.get("export-1")?.status).toBe("creating");
+    expect(exports.size).toBe(0);
   });
 });

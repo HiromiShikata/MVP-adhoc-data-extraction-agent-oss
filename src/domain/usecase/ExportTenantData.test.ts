@@ -105,7 +105,7 @@ describe("exportTenantData", () => {
       result.kind === "exported" ? result.files[0]?.csv : "",
     ).not.toContain("password_hash");
   });
-  it("exports identity providers without secrets and excludes login attempts", async () => {
+  it("exports identity providers without secrets and exports only safe login attempt fields", async () => {
     const base = dependencies(null);
     const result = await exportTenantData(
       {
@@ -165,8 +165,19 @@ describe("exportTenantData", () => {
           tableName: "tenant_identity_providers",
           csv: "tenant_id,issuer,client_id,enforce_sso,updated_at\ntenant-1,https://idp.example,client-1,1,2026-01-01T00:00:00.000Z\n",
         },
+        {
+          tableName: "sso_login_attempts",
+          csv: "state_hash,tenant_id,expires_at\nstate-hash,tenant-1,2026-01-01T00:05:00.000Z\n",
+        },
       ],
     });
+    expect(result.kind).toBe("exported");
+    const exportedCsv =
+      result.kind === "exported"
+        ? result.files.map((file) => file.csv).join("\n")
+        : "";
+    expect(exportedCsv).not.toContain("nonce");
+    expect(exportedCsv).not.toContain("code-verifier");
   });
   it("neutralizes spreadsheet formulas in exported text cells", async () => {
     const notes = [
