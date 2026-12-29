@@ -1,5 +1,7 @@
+import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
 import { InMemoryEmailSender } from "../domain/mail/InMemoryEmailSender";
 import { InMemoryOperatorErrorRecordRepository } from "../domain/operatorNotice/InMemoryOperatorErrorRecordRepository";
+import type { PasswordHasher } from "../domain/password/passwordHash";
 import { testPasswordHasher } from "../domain/password/passwordHash.testSupport";
 import type {
   EncryptedSecret,
@@ -170,14 +172,31 @@ class MemorySessionRepository implements SessionRepository {
   }
 }
 class MemoryInvitationRepository implements InvitationListRepository {
-  constructor(readonly records: InvitationRecord[]) {}
+  constructor(
+    readonly records: InvitationRecord[],
+    private readonly passwordHasher: Pick<PasswordHasher, "verifyPassword">,
+  ) {}
   async save(record: InvitationRecord) {
     this.records.push(record);
   }
-  async findByTokenHash(tokenHash: string) {
-    return (
-      this.records.find((record) => record.tokenHash === tokenHash) ?? null
+  async findByTokenHash(rawToken: string) {
+    const tokenHash = await invitationTokenHash(rawToken);
+    const digestMatch = this.records.find(
+      (record) => record.tokenHash === tokenHash,
     );
+    if (digestMatch) return digestMatch;
+    const currentTimeIso = new Date().toISOString();
+    for (const record of this.records) {
+      if (
+        record.tokenHash.startsWith("sha256:") ||
+        record.usedAt !== null ||
+        record.expiresAt <= currentTimeIso
+      )
+        continue;
+      if (await this.passwordHasher.verifyPassword(rawToken, record.tokenHash))
+        return record;
+    }
+    return null;
   }
   async markUsed(id: string, usedAtIso: string) {
     const record = this.records.find((item) => item.id === id);
@@ -527,7 +546,10 @@ export const createInMemoryDependencies = () => {
     sessions: new MemorySessionRepository(state.sessions, () =>
       dependencies.clock.now(),
     ),
-    accountInvitations: new MemoryInvitationRepository(state.invitations),
+    accountInvitations: new MemoryInvitationRepository(
+      state.invitations,
+      testPasswordHasher,
+    ),
     passwordHasher: testPasswordHasher,
     dataSources: new MemoryDataSourceRepository(state.dataSources),
     importedRows: new MemoryImportedRowRepository(state.imports),
@@ -551,6 +573,7 @@ export const createInMemoryDependencies = () => {
     emailSender: new InMemoryEmailSender(),
     operatorEmail: null,
     mailFrom: null,
+    allowUnlimitedEntryForLocalDevelopment: true,
     allowedImportHosts: ["www.example-brand.test"],
     model,
     modelCalls,

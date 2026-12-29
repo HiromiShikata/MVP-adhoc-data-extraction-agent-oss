@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
 import { testPasswordHasher } from "../domain/password/passwordHash.testSupport";
 import { sessionTokenHash } from "../domain/session/sessionTokenHash";
 import { createWorkerApp } from "./app";
@@ -267,7 +268,7 @@ describe("SSO worker routes", () => {
       id: "invitation-1",
       tenantId: tenant.id,
       userId: invitee.id,
-      tokenHash: "invite-token",
+      tokenHash: await invitationTokenHash("invite-token"),
       expiresAt: "2099-01-01T00:00:00.000Z",
       usedAt: null,
     });
