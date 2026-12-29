@@ -35,24 +35,29 @@ export const exportTenantData = async (
     tenantDataPhaseAt(tenant.contractEndedAt, input.nowIso) === "deletable"
   )
     return { kind: "retentionEnded" };
-  const files = (await dependencies.tenantData.exportTables(input.tenantId))
-    .filter((table) => table.name !== "sso_login_attempts")
-    .map((table) => {
-      const columns = table.columns.filter(
-        (column) =>
-          column !== "password_hash" &&
-          column !== "token_hash" &&
-          column !== "client_secret_ciphertext" &&
-          column !== "client_secret_iv",
-      );
-      const indexes = columns.map((column) => table.columns.indexOf(column));
-      return {
-        tableName: table.name,
-        csv: tableCsv(
-          columns,
-          table.rows.map((row) => indexes.map((index) => row[index] ?? null)),
-        ),
-      };
-    });
+  const files = (
+    await dependencies.tenantData.exportTables(input.tenantId)
+  ).map((table) => {
+    const columns =
+      table.name === "sso_login_attempts"
+        ? table.columns.filter((column) =>
+            ["state_hash", "tenant_id", "expires_at"].includes(column),
+          )
+        : table.columns.filter(
+            (column) =>
+              column !== "password_hash" &&
+              column !== "token_hash" &&
+              column !== "client_secret_ciphertext" &&
+              column !== "client_secret_iv",
+          );
+    const indexes = columns.map((column) => table.columns.indexOf(column));
+    return {
+      tableName: table.name,
+      csv: tableCsv(
+        columns,
+        table.rows.map((row) => indexes.map((index) => row[index] ?? null)),
+      ),
+    };
+  });
   return { kind: "exported", files };
 };

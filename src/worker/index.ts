@@ -33,6 +33,7 @@ import {
   GENERAL_IMPORT_HOSTS,
   parseAllowedImportHosts,
 } from "../domain/import/allowedImportHosts";
+import { notifyOperatorImmediately } from "../domain/operatorNotice/notifyOperator";
 import { productionPasswordHasher } from "../domain/password/passwordHash";
 import type { SecretCipherPort } from "../domain/usecase/adapter-interface/crypto/SecretCipherPort";
 import type { RateLimitBinding } from "./app";
@@ -169,6 +170,37 @@ export const scheduled = (
   context: ExecutionContext,
 ) => {
   const deps = dependencies(environment);
+  const deletion =
+    event.cron === TENANT_DATA_DELETION_CRON
+      ? runScheduledTenantDataDeletion(environment, event.scheduledTime).catch(
+          async (error) => {
+            const detail = `tenantDataDeletion: ${error instanceof Error ? error.message : String(error)}`;
+            const occurredAt = new Date().toISOString();
+            await deps.operatorErrorRecords.save({
+              id: deps.ids.next(),
+              occurredAt,
+              category: "scheduledJobFailure",
+              detail,
+              summarizedAt: null,
+            });
+            try {
+              const notificationResult = await notifyOperatorImmediately(
+                {
+                  emailSender: deps.emailSender,
+                  operatorEmail: environment.OPERATOR_EMAIL ?? null,
+                  mailFrom: environment.MAIL_FROM ?? null,
+                },
+                { category: "scheduledJobFailure", detail, occurredAt },
+              );
+              if (notificationResult.status === "failed")
+                console.error(notificationResult);
+            } catch (notificationError) {
+              console.error(notificationError);
+            }
+            throw error;
+          },
+        )
+      : Promise.resolve(false);
   context.waitUntil(
     Promise.all([
       runScheduledJobs(event.cron, {
@@ -179,9 +211,7 @@ export const scheduled = (
         now: new Date(),
         ids: deps.ids,
       }),
-      event.cron === TENANT_DATA_DELETION_CRON
-        ? runScheduledTenantDataDeletion(environment, event.scheduledTime)
-        : Promise.resolve(false),
+      deletion,
     ]),
   );
 };

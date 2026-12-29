@@ -33,23 +33,21 @@ export const createTenantExport = async (
   );
   if (exported.kind !== "exported") return exported;
   const exportId = dependencies.newId();
-  const creating: TenantExport = {
+  const completed: TenantExport = {
     id: exportId,
     tenantId: input.tenantId,
-    status: "creating",
+    status: "completed",
     createdAt: input.nowIso,
     expiresAt: tenantExportExpiresAt(input.nowIso),
     fileKey: tenantExportFileKey(input.tenantId, exportId),
   };
-  await dependencies.exports.save(creating);
   const archive = createStoredZip(
     exported.files.map((file) => ({
       name: `${file.tableName}.csv`,
       content: file.csv,
     })),
   );
-  await dependencies.files.put(creating.fileKey, archive);
-  const completed: TenantExport = { ...creating, status: "completed" };
+  await dependencies.files.put(completed.fileKey, archive);
   await dependencies.exports.save(completed);
   return { kind: "created", export: completed };
 };
