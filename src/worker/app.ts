@@ -286,8 +286,6 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         console.error("Password reset operator notification failed");
       }
     };
-    // The same work runs for registered and unregistered addresses after the
-    // response is sent, so the response time does not reveal which one matched.
     const handleRequest = async () => {
       const result = await requestPasswordReset(
         {
@@ -330,8 +328,6 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       console.error("Password reset request failed");
       await notifyOperatorFailure("Password reset request failed");
     });
-    // Without an execution context the work cannot be deferred, which would
-    // reintroduce the timing difference, so the request fails instead.
     c.executionCtx.waitUntil(work);
     return c.json({ status: "accepted" }, 202);
   });

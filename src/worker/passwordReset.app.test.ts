@@ -8,7 +8,6 @@ import { createInMemoryDependencies, requestJson } from "./app.testSupport";
 
 const oldPasswordHash = await hashPassword("old-password");
 
-// The reset work is handed to waitUntil; tests drain `pending` before asserting on its effects.
 const recordingContext = () => {
   const pending: Promise<unknown>[] = [];
   return {
