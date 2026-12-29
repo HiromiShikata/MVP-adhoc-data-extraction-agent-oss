@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
 import { testPasswordHasher } from "../domain/password/passwordHash.testSupport";
 import { createWorkerApp } from "./app";
 import {
@@ -189,7 +190,7 @@ describe("worker authentication and user data security", () => {
       id: "security-invitation",
       tenantId: tenant.id,
       userId: "security-invitee",
-      tokenHash: "security-invitation-token",
+      tokenHash: await invitationTokenHash("security-invitation-token"),
       expiresAt: "2027-01-02T00:00:00.000Z",
       usedAt: null,
     });

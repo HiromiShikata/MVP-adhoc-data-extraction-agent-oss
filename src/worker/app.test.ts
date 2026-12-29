@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
 import { InMemoryEmailSender } from "../domain/mail/InMemoryEmailSender";
 import { testPasswordHasher } from "../domain/password/passwordHash.testSupport";
 import type { ModelTurn } from "../domain/usecase/adapter-interface/model/ModelPort";
@@ -260,7 +261,7 @@ describe("worker HTTP API acceptance", () => {
       id: "inv-1",
       tenantId: tenant.id,
       userId: "invitee",
-      tokenHash: "invitation-token",
+      tokenHash: await invitationTokenHash("invitation-token"),
       expiresAt: "2026-01-02T00:00:00.000Z",
       usedAt: null,
     });
@@ -278,7 +279,7 @@ describe("worker HTTP API acceptance", () => {
       id: "inv-1",
       tenantId: tenant.id,
       userId: owner.id,
-      tokenHash: "used-token",
+      tokenHash: await invitationTokenHash("used-token"),
       expiresAt: "2026-01-02T00:00:00.000Z",
       usedAt: "2026-01-01T00:00:00.000Z",
     });
@@ -296,7 +297,7 @@ describe("worker HTTP API acceptance", () => {
       id: "inv-1",
       tenantId: tenant.id,
       userId: owner.id,
-      tokenHash: "expired-token",
+      tokenHash: await invitationTokenHash("expired-token"),
       expiresAt: "2025-12-31T23:59:59.000Z",
       usedAt: null,
     });
