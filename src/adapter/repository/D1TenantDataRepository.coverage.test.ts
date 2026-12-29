@@ -36,7 +36,9 @@ describe("D1 tenant data repository migration coverage", () => {
     const coverageCases = [
       {
         actualTables: tenantDataExportTableNames,
-        expectedTables: migrationTables,
+        expectedTables: migrationTables.filter(
+          (tableName) => tableName !== deletedTenantRecordsRetentionExemption,
+        ),
       },
       {
         actualTables: deletionTables,
