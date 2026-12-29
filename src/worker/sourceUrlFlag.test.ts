@@ -150,6 +150,41 @@ describe("source URL generalization feature flag", () => {
     expect(dependencies.state.dataSources).toHaveLength(1);
   });
 
+  it("refuses a generalized PATCH that would leave the source without a URL", async () => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const created = await requestJson(
+      appWithFlag(dependencies, undefined),
+      "/api/sources",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: {
+          name: "Example Brand",
+          urls: ["https://www.example-brand.test/stores"],
+        },
+      },
+    );
+    expect(created.status).toBe(201);
+    const sourceId = dependencies.state.dataSources[0]?.id;
+
+    const response = await requestJson(
+      appWithFlag(dependencies, "true"),
+      `/api/sources/${sourceId}`,
+      {
+        method: "PATCH",
+        headers: { cookie },
+        body: { urls: [] },
+      },
+    );
+
+    expect(response.status).toBe(400);
+    expect(await errorCodeOf(response)).toBe("INVALID_SOURCE_URL");
+    expect(dependencies.state.dataSources[0]?.urls).toEqual([
+      "https://www.example-brand.test/stores",
+    ]);
+  });
+
   it("narrows generic sources to the listed hosts while the flag is true and the list is set", async () => {
     const dependencies = await prepared();
     const cookie = await loggedIn(dependencies);
@@ -238,13 +273,13 @@ describe("source URL generalization feature flag", () => {
       },
     );
 
-    expect(response.status).toBe(flagValue === "true" ? 200 : 400);
+    expect(response.status).toBe(200);
     if (flagValue === "true") {
       expect(dependencies.state.dataSources[0]?.sourceUrl).toBe(
         "https://example.com/stores",
       );
     } else {
-      expect(await errorCodeOf(response)).toBe("INVALID_SOURCE_URL");
+      // With the flag off the URLs in the body are ignored, as before the generalization.
       expect(dependencies.state.dataSources[0]?.sourceUrl).toBe(
         "https://www.example-brand.test/stores",
       );

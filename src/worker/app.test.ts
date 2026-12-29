@@ -1081,9 +1081,13 @@ describe("PATCH /api/sources/:id source URL validation", () => {
     };
     await dependencies.dataSources.save(stored);
     const cookie = await loggedIn(dependencies);
+    const generalized = createWorkerApp(
+      { ...dependencies, allowedImportHosts: [] },
+      { DATA_SOURCE_GENERALIZATION_ENABLED: "true" },
+    );
     for (const url of rejectedSourceUrls) {
       const response = await requestJson(
-        createWorkerApp(dependencies),
+        generalized,
         `/api/sources/${stored.id}`,
         { method: "PATCH", headers: { cookie }, body: { urls: [url] } },
       );

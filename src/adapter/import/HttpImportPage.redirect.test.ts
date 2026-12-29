@@ -54,7 +54,12 @@ describe("HttpImportPage redirects", () => {
       [final]: page("<html>final</html>"),
     });
     const storage = new InMemoryPageStorage();
-    const adapter = new HttpImportPage(fetcher as typeof fetch, storage);
+    const adapter = new HttpImportPage(
+      fetcher as typeof fetch,
+      storage,
+      undefined,
+      true,
+    );
 
     await expect(adapter.fetchPage(start, tenantId)).resolves.toBe(
       "<html>final</html>",
@@ -85,7 +90,12 @@ describe("HttpImportPage redirects", () => {
     for (const testCase of cases) {
       const storage = new InMemoryPageStorage();
       const { fetcher } = scriptedFetcher(chain(testCase.hops));
-      const adapter = new HttpImportPage(fetcher as typeof fetch, storage);
+      const adapter = new HttpImportPage(
+        fetcher as typeof fetch,
+        storage,
+        undefined,
+        true,
+      );
       const first = "https://www.example.com/hop0";
       if (testCase.succeeds) {
         await expect(adapter.fetchPage(first, tenantId)).resolves.toBe(
@@ -115,7 +125,12 @@ describe("HttpImportPage redirects", () => {
         [start]: redirect(target),
       });
       const storage = new InMemoryPageStorage();
-      const adapter = new HttpImportPage(fetcher as typeof fetch, storage);
+      const adapter = new HttpImportPage(
+        fetcher as typeof fetch,
+        storage,
+        undefined,
+        true,
+      );
       await expect(
         adapter.fetchPage(start, tenantId),
         target,
@@ -132,7 +147,12 @@ describe("HttpImportPage redirects", () => {
       [final]: new Response("blocked", { status: 503 }),
     });
     const storage = new InMemoryPageStorage();
-    const adapter = new HttpImportPage(fetcher as typeof fetch, storage);
+    const adapter = new HttpImportPage(
+      fetcher as typeof fetch,
+      storage,
+      undefined,
+      true,
+    );
     await expect(adapter.fetchPage(start, tenantId)).rejects.toThrow();
     expect(storage.objects.size).toBe(0);
   });
@@ -140,7 +160,7 @@ describe("HttpImportPage redirects", () => {
   it("requests each hop with redirect set to manual", async () => {
     const fetchStub = vi.fn(async () => page("<html>ok</html>"));
     vi.stubGlobal("fetch", fetchStub);
-    const adapter = new HttpImportPage();
+    const adapter = new HttpImportPage(undefined, undefined, undefined, true);
     await adapter.fetchPage(start, tenantId);
     expect(fetchStub).toHaveBeenCalledWith(
       start,
@@ -199,6 +219,7 @@ describe("HttpImportPage host resolution", () => {
         fetcher as typeof fetch,
         storage,
         resolver,
+        true,
       );
       const result = adapter.fetchPage(requestedUrl, tenantId);
       expect(resolver.resolved, testCase.name).toEqual([hostname]);
@@ -235,6 +256,7 @@ describe("HttpImportPage host resolution", () => {
       fetcher as typeof fetch,
       storage,
       resolver,
+      true,
     );
     await expect(adapter.fetchPage(requestedUrl, tenantId)).rejects.toThrow();
     expect(resolver.resolved).toEqual([hostname, "internal.example.com"]);

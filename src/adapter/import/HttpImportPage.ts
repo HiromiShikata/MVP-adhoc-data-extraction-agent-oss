@@ -10,14 +10,19 @@ export { legacyPageKey, tenantPageKey };
 
 const maxRedirects = 5;
 
+type PageFetcher = (url: string) => Promise<Response>;
+
+// Flag OFF: the same fetch as before the generalization, which follows redirects itself.
+export const fetchFollowingRedirects: PageFetcher = (url) => fetch(url);
+
+// Flag ON: redirects are followed by HttpImportPage, which checks each target first.
 // The connection is not pinned to the address that was checked. The runtime
 // resolves the host again when it connects, and its outbound network filter
 // refuses an address that is private, loopback, or link-local, including
 // 100.64.0.0/10. The integration test
 // HttpImportPage.workerd.integration.test.ts runs that filter in a local workerd.
-export const fetchWithoutFollowingRedirects = (
-  url: string,
-): Promise<Response> => fetch(url, { redirect: "manual" });
+export const fetchWithoutFollowingRedirects: PageFetcher = (url) =>
+  fetch(url, { redirect: "manual" });
 
 const requireSourceUrl = (value: string): string => {
   const checked = checkSourceUrl(value);
@@ -26,16 +31,21 @@ const requireSourceUrl = (value: string): string => {
 };
 
 export class HttpImportPage implements ImportPagePort {
+  private readonly fetcher: PageFetcher;
+
   constructor(
-    private readonly fetcher: (
-      url: string,
-    ) => Promise<Response> = fetchWithoutFollowingRedirects,
+    fetcher: PageFetcher | undefined,
     private readonly storage?: FileStoragePort,
     private readonly resolver?: HostResolverPort,
-    private readonly useTenantPageKey = true,
-  ) {}
+    private readonly generalized = false,
+  ) {
+    this.fetcher =
+      fetcher ??
+      (generalized ? fetchWithoutFollowingRedirects : fetchFollowingRedirects);
+  }
 
   async fetchPage(url: string, tenantId: string): Promise<string> {
+    if (!this.generalized) return this.fetchLegacyPage(url);
     let currentUrl = requireSourceUrl(url);
     for (let redirectCount = 0; ; redirectCount += 1) {
       await this.requireResolvedPublicHost(currentUrl);
@@ -52,14 +62,26 @@ export class HttpImportPage implements ImportPagePort {
       const html = await response.text();
       if (this.storage)
         await this.storage.put(
-          this.useTenantPageKey
-            ? tenantPageKey(tenantId, url)
-            : legacyPageKey(url),
+          tenantPageKey(tenantId, url),
           html,
           "text/html; charset=utf-8",
         );
       return html;
     }
+  }
+
+  private async fetchLegacyPage(url: string): Promise<string> {
+    const response = await this.fetcher(url);
+    if (!response.ok)
+      throw new Error(`Import page returned ${response.status}`);
+    const html = await response.text();
+    if (this.storage)
+      await this.storage.put(
+        legacyPageKey(url),
+        html,
+        "text/html; charset=utf-8",
+      );
+    return html;
   }
 
   private async requireResolvedPublicHost(url: string): Promise<void> {

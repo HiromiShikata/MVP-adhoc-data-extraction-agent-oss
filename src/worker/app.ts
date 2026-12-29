@@ -105,6 +105,8 @@ const normalizedSourceUrls = (
       return null;
     urls.push(checked.url);
   }
+  // A generalized source keeps at least one URL, so an update cannot erase them.
+  if (generalizationEnabled && urls.length === 0) return null;
   return urls;
 };
 const questionsForSupport = (
@@ -689,14 +691,20 @@ export const createWorkerApp = (
     if (!source || source.tenantId !== tenantIdOf(a.identity))
       return jsonError("NOT_FOUND", "Source not found", 404);
     const input = await bodyOf(c.req.raw);
-    const requestedUrls = Array.isArray(input.urls)
-      ? normalizedSourceUrls(
-          input.urls,
-          generalizationEnabled,
-          dependencies.allowedImportHosts,
-        )
-      : null;
-    if (input.urls !== undefined && requestedUrls === null)
+    // With the flag off the URLs in the body are ignored, as before the generalization.
+    const requestedUrls =
+      generalizationEnabled && input.urls !== undefined
+        ? normalizedSourceUrls(
+            Array.isArray(input.urls) ? input.urls : [],
+            true,
+            dependencies.allowedImportHosts,
+          )
+        : null;
+    if (
+      generalizationEnabled &&
+      input.urls !== undefined &&
+      requestedUrls === null
+    )
       return jsonError("INVALID_SOURCE_URL", "Source URL is not accepted", 400);
     const updated = {
       ...source,

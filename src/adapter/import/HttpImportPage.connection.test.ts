@@ -30,7 +30,7 @@ describe("HttpImportPage resolution check before each request", () => {
         headers: { location: "https://public.example.com/next" },
       });
     };
-    const adapter = new HttpImportPage(fetcher, undefined, resolver);
+    const adapter = new HttpImportPage(fetcher, undefined, resolver, true);
 
     await expect(
       adapter.fetchPage("https://public.example.com/start", "tenant-1"),
@@ -47,7 +47,7 @@ describe("HttpImportPage resolution check before each request", () => {
       fetchCount += 1;
       return new Response("unexpected", { status: 200 });
     };
-    const adapter = new HttpImportPage(fetcher, undefined, resolver);
+    const adapter = new HttpImportPage(fetcher, undefined, resolver, true);
 
     await expect(
       adapter.fetchPage("https://public.example.com/start", "tenant-1"),

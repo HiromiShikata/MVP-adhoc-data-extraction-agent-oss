@@ -50,7 +50,7 @@ describe("HttpImportPage transport", () => {
   it("refuses a loopback source before making a request", async () => {
     const server = await listeningServer();
     try {
-      const adapter = new HttpImportPage();
+      const adapter = new HttpImportPage(undefined, undefined, undefined, true);
 
       await expect(
         adapter.fetchPage(`${server.origin}/start`, "tenant-1"),
