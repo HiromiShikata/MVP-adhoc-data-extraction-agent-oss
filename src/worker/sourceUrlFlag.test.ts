@@ -1,0 +1,253 @@
+import { describe, expect, it } from "vitest";
+import { testPasswordHasher } from "../domain/password/passwordHash.testSupport";
+import { createWorkerApp } from "./app";
+import {
+  cookieFrom,
+  createInMemoryDependencies,
+  requestJson,
+} from "./app.testSupport";
+
+const tenant = {
+  id: "tenant-1",
+  name: "Test tenant",
+  suspended: false,
+  monthlyAiCapUsdMicros: 50_000_000,
+};
+const owner = {
+  id: "owner-1",
+  tenantId: tenant.id,
+  email: "owner@example.invalid",
+  displayName: "Owner",
+  passwordHash: null,
+  isSuperAdmin: false,
+  suspended: false,
+};
+const role = {
+  id: "role-owner",
+  tenantId: tenant.id,
+  name: "Owner",
+  grants: [{ code: "data-sources.manage", dataSourceId: null }],
+};
+
+type FlagValue = string | undefined;
+
+const prepared = async () => {
+  const dependencies = createInMemoryDependencies();
+  await dependencies.tenants.save(tenant);
+  await dependencies.users.save({
+    ...owner,
+    passwordHash: await testPasswordHasher.hashPassword("correct-password"),
+  });
+  await dependencies.roles.save(role);
+  await dependencies.roles.assign(owner.id, role.id);
+  return dependencies;
+};
+
+const loggedIn = async (
+  dependencies: Awaited<ReturnType<typeof prepared>>,
+): Promise<string> => {
+  const response = await requestJson(
+    createWorkerApp(dependencies),
+    "/api/auth/login",
+    {
+      method: "POST",
+      body: { email: owner.email, password: "correct-password" },
+    },
+  );
+  return cookieFrom(response);
+};
+
+// An empty allowed host list is what production runs with when ALLOWED_IMPORT_HOSTS is unset.
+const appWithFlag = (
+  dependencies: Awaited<ReturnType<typeof prepared>>,
+  flagValue: FlagValue,
+) =>
+  createWorkerApp(
+    flagValue === "true"
+      ? { ...dependencies, allowedImportHosts: [] }
+      : dependencies,
+    { DATA_SOURCE_GENERALIZATION_ENABLED: flagValue },
+  );
+
+const errorCodeOf = async (response: { json: <T>() => Promise<T> }) =>
+  ((await response.json()) as { error: { code: string } }).error.code;
+
+describe("source URL generalization feature flag", () => {
+  it("keeps generic hosts OFF when no environment is provided", async () => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const response = await requestJson(
+      createWorkerApp(dependencies),
+      "/api/sources",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: { name: "Generic", urls: ["https://example.com/stores"] },
+      },
+    );
+
+    expect(response.status).toBe(400);
+    expect(await errorCodeOf(response)).toBe("INVALID_SOURCE_URL");
+  });
+
+  it.each([
+    [undefined, "missing"],
+    ["false", "false"],
+    ["TRUE", "uppercase true"],
+    ["1", "one"],
+  ] as const)("keeps generic hosts OFF for %s (%s)", async (flagValue) => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const response = await requestJson(
+      appWithFlag(dependencies, flagValue),
+      "/api/sources",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: { name: "Generic", urls: ["https://example.com/stores"] },
+      },
+    );
+
+    expect(response.status).toBe(400);
+    expect(await errorCodeOf(response)).toBe("INVALID_SOURCE_URL");
+    expect(dependencies.state.dataSources).toEqual([]);
+  });
+
+  it("accepts the Example Brand host while the flag is OFF", async () => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const response = await requestJson(
+      appWithFlag(dependencies, undefined),
+      "/api/sources",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: {
+          name: "Example Brand",
+          urls: ["https://www.example-brand.test/stores"],
+        },
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(dependencies.state.dataSources).toHaveLength(1);
+  });
+
+  it("accepts a generic host while the flag is exactly true", async () => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const response = await requestJson(
+      appWithFlag(dependencies, "true"),
+      "/api/sources",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: { name: "Generic", urls: ["https://example.com/stores"] },
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(dependencies.state.dataSources).toHaveLength(1);
+  });
+
+  it("narrows generic sources to the listed hosts while the flag is true and the list is set", async () => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const app = createWorkerApp(dependencies, {
+      DATA_SOURCE_GENERALIZATION_ENABLED: "true",
+    });
+
+    const unlisted = await requestJson(app, "/api/sources", {
+      method: "POST",
+      headers: { cookie },
+      body: { name: "Unlisted", urls: ["https://example.com/stores"] },
+    });
+    expect(unlisted.status).toBe(400);
+    expect(await errorCodeOf(unlisted)).toBe("INVALID_SOURCE_URL");
+
+    const listed = await requestJson(app, "/api/sources", {
+      method: "POST",
+      headers: { cookie },
+      body: {
+        name: "Listed",
+        urls: ["https://www.example-brand.test/stores"],
+      },
+    });
+    expect(listed.status).toBe(201);
+    expect(dependencies.state.dataSources).toHaveLength(1);
+  });
+
+  it.each([
+    [undefined, "missing"],
+    ["true", "true"],
+  ] as const)("rejects unsafe URLs in %s state (%s)", async (flagValue) => {
+    const rejectedUrls = [
+      "http://127.0.0.1/",
+      "https://localhost/",
+      "https://user:secret@example.com/stores",
+    ];
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+
+    for (const sourceUrl of rejectedUrls) {
+      const response = await requestJson(
+        appWithFlag(dependencies, flagValue),
+        "/api/sources",
+        {
+          method: "POST",
+          headers: { cookie },
+          body: { name: "Rejected", urls: [sourceUrl] },
+        },
+      );
+
+      expect(response.status, sourceUrl).toBe(400);
+      expect(await errorCodeOf(response), sourceUrl).toBe("INVALID_SOURCE_URL");
+    }
+
+    expect(dependencies.state.dataSources).toEqual([]);
+  });
+
+  it.each([
+    [undefined, "OFF"],
+    ["true", "ON"],
+  ] as const)("applies the flag to PATCH in %s state", async (flagValue) => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const created = await requestJson(
+      appWithFlag(dependencies, undefined),
+      "/api/sources",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: {
+          name: "Example Brand",
+          urls: ["https://www.example-brand.test/stores"],
+        },
+      },
+    );
+    expect(created.status).toBe(201);
+    const sourceId = dependencies.state.dataSources[0]?.id;
+
+    const response = await requestJson(
+      appWithFlag(dependencies, flagValue),
+      `/api/sources/${sourceId}`,
+      {
+        method: "PATCH",
+        headers: { cookie },
+        body: { urls: ["https://example.com/stores"] },
+      },
+    );
+
+    expect(response.status).toBe(flagValue === "true" ? 200 : 400);
+    if (flagValue === "true") {
+      expect(dependencies.state.dataSources[0]?.sourceUrl).toBe(
+        "https://example.com/stores",
+      );
+    } else {
+      expect(await errorCodeOf(response)).toBe("INVALID_SOURCE_URL");
+      expect(dependencies.state.dataSources[0]?.sourceUrl).toBe(
+        "https://www.example-brand.test/stores",
+      );
+    }
+  });
+});

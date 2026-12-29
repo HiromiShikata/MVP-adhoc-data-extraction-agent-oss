@@ -109,13 +109,18 @@ export interface SpotSupportListRepository
 class MemoryDataSourceRepository implements DataSourceRepository {
   constructor(readonly records: DataSourceRecord[]) {}
   async save(record: DataSourceRecord) {
-    this.records.push(record);
+    const index = this.records.findIndex((item) => item.id === record.id);
+    if (index === -1) this.records.push(record);
+    else this.records[index] = record;
   }
   async findById(id: string) {
     return this.records.find((record) => record.id === id) ?? null;
   }
   async listByTenant(tenantId: string) {
     return this.records.filter((record) => record.tenantId === tenantId);
+  }
+  async listAll() {
+    return [...this.records];
   }
 }
 class MemoryUserRepository implements UserRepository {

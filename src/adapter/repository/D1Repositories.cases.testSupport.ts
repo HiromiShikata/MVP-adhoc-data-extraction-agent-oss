@@ -175,4 +175,69 @@ export const defineD1RepositoryCases = (getDatabase: () => D1Database) => {
       total: 1,
     });
   });
+  it("lists data sources of every tenant with their urls, and returns a source saved without urls with an empty urls list", async () => {
+    const database = getDatabase();
+
+    const sources = new D1DataSourceRepository(database);
+    for (const [id, name] of [
+      ["tenant-a", "A"],
+      ["tenant-b", "B"],
+    ] as const) {
+      await database
+        .prepare("INSERT INTO tenants (id, name, created_at) VALUES (?, ?, ?)")
+        .bind(id, name, "2026-01-01T00:00:00.000Z")
+        .run();
+    }
+    await sources.save({
+      id: "source-a",
+      tenantId: "tenant-a",
+      name: "Stores A",
+      sourceUrl: "https://www.example.com/a/",
+      stopped: false,
+      urls: ["https://www.example.com/a/1", "https://www.example.com/a/2"],
+    });
+    await sources.save({
+      id: "source-b",
+      tenantId: "tenant-b",
+      name: "Stores B",
+      sourceUrl: "https://www.example.org/b/",
+      stopped: true,
+      urls: ["https://www.example.org/b/1"],
+    });
+    await sources.save({
+      id: "source-no-urls",
+      tenantId: "tenant-a",
+      name: "No urls",
+      sourceUrl: "https://www.example.net/c/",
+      stopped: false,
+    });
+
+    const listed = await sources.listAll();
+    const byId = new Map(listed.map((source) => [source.id, source]));
+    expect(listed).toHaveLength(3);
+    expect(byId.get("source-a")).toEqual({
+      id: "source-a",
+      tenantId: "tenant-a",
+      name: "Stores A",
+      sourceUrl: "https://www.example.com/a/",
+      stopped: false,
+      urls: ["https://www.example.com/a/1", "https://www.example.com/a/2"],
+    });
+    expect(byId.get("source-b")).toEqual({
+      id: "source-b",
+      tenantId: "tenant-b",
+      name: "Stores B",
+      sourceUrl: "https://www.example.org/b/",
+      stopped: true,
+      urls: ["https://www.example.org/b/1"],
+    });
+    expect(byId.get("source-no-urls")).toEqual({
+      id: "source-no-urls",
+      tenantId: "tenant-a",
+      name: "No urls",
+      sourceUrl: "https://www.example.net/c/",
+      stopped: false,
+      urls: [],
+    });
+  });
 };

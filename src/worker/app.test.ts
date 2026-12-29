@@ -3,6 +3,7 @@ import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
 import { InMemoryEmailSender } from "../domain/mail/InMemoryEmailSender";
 import { testPasswordHasher } from "../domain/password/passwordHash.testSupport";
 import type { ModelTurn } from "../domain/usecase/adapter-interface/model/ModelPort";
+import type { PageStoragePort } from "../domain/usecase/adapter-interface/storage/PageStoragePort";
 import { createWorkerApp } from "./app";
 import {
   cookieFrom,
@@ -363,7 +364,7 @@ describe("worker HTTP API acceptance", () => {
     expect(response.status).toBe(403);
   });
 
-  it("returns 400 for a source URL outside the Example Brand origin", async () => {
+  it("returns 400 for a source URL outside the allowed import hosts", async () => {
     const dependencies = await prepared();
     const cookie = await loggedIn(dependencies);
     const response = await requestJson(
@@ -376,6 +377,137 @@ describe("worker HTTP API acceptance", () => {
       },
     );
     expect(response.status).toBe(400);
+  });
+
+  it("returns 201 and stores the normalized URL for any public https host", async () => {
+    const publicUrls = [
+      "https://www.example.com/a",
+      "https://example.org/stores/tokyo",
+      "https://www.example-brand.test/store-a/",
+    ];
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const generic = { ...dependencies, allowedImportHosts: [] };
+    for (const url of publicUrls) {
+      const response = await requestJson(
+        createWorkerApp(generic, {
+          DATA_SOURCE_GENERALIZATION_ENABLED: "true",
+        }),
+        "/api/sources",
+        {
+          method: "POST",
+          headers: { cookie },
+          body: { name: "Public", urls: [url] },
+        },
+      );
+      expect(response.status).toBe(201);
+      const body = (await response.json()) as {
+        source: { sourceUrl: string; urls: string[] };
+      };
+      expect(body.source.sourceUrl).toBe(url);
+      expect(body.source.urls).toEqual([url]);
+    }
+    expect(
+      dependencies.state.dataSources.map((source) => source.sourceUrl),
+    ).toEqual(publicUrls);
+  });
+
+  it("returns 400 INVALID_SOURCE_URL for non-https, credentialed, internal and non-URL source URLs and stores nothing", async () => {
+    const rejectedUrls = [
+      "http://www.example.com/a",
+      "ftp://www.example.com/a",
+      "file:///etc/passwd",
+      "https://user:secret@www.example.com/a",
+      "https://localhost/",
+      "https://api.localhost/",
+      "https://127.0.0.1/",
+      "https://0.0.0.0/",
+      "https://10.0.0.1/",
+      "https://172.16.0.1/",
+      "https://192.168.0.1/",
+      "https://169.254.169.254/latest/meta-data/",
+      "https://[::1]/",
+      "https://[::]/",
+      "https://[fc00::1]/",
+      "https://[fe80::1]/",
+      "https://[::ffff:127.0.0.1]/",
+      "https://[::ffff:10.0.0.1]/",
+      "not a url",
+    ];
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    for (const url of rejectedUrls) {
+      const response = await requestJson(
+        createWorkerApp(dependencies),
+        "/api/sources",
+        {
+          method: "POST",
+          headers: { cookie },
+          body: { name: "Rejected", urls: [url] },
+        },
+      );
+      expect(response.status, url).toBe(400);
+      const body = (await response.json()) as { error: { code: string } };
+      expect(body.error.code, url).toBe("INVALID_SOURCE_URL");
+    }
+    expect(dependencies.state.dataSources).toEqual([]);
+  });
+
+  it("stores a generic source without sourceKind or fileKey keys when the body carries source_kind and file_key", async () => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const response = await requestJson(
+      createWorkerApp(
+        { ...dependencies, allowedImportHosts: [] },
+        {
+          DATA_SOURCE_GENERALIZATION_ENABLED: "true",
+        },
+      ),
+      "/api/sources",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: {
+          name: "Generic",
+          urls: ["https://www.example.com/a"],
+          source_kind: "csv",
+          file_key: "uploads/stores.csv",
+          sourceKind: "csv",
+          fileKey: "uploads/stores.csv",
+        },
+      },
+    );
+    expect(response.status).toBe(201);
+    expect(dependencies.state.dataSources).toHaveLength(1);
+    const [stored] = dependencies.state.dataSources;
+    expect(stored).toBeDefined();
+    const keys = Object.keys(stored ?? {});
+    for (const forbidden of [
+      "sourceKind",
+      "fileKey",
+      "source_kind",
+      "file_key",
+    ]) {
+      expect(keys).not.toContain(forbidden);
+    }
+  });
+
+  it("does not create a CSV source from a text/csv request body", async () => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const response = await createWorkerApp(dependencies).request(
+      new Request("https://test.invalid/api/sources", {
+        method: "POST",
+        headers: { cookie, "content-type": "text/csv" },
+        body: "name,url\nStore A,https://www.example.com/a\n",
+      }),
+    );
+    expect(response.status).not.toBe(500);
+    for (const stored of dependencies.state.dataSources) {
+      const keys = Object.keys(stored);
+      expect(keys).not.toContain("sourceKind");
+      expect(keys).not.toContain("fileKey");
+    }
   });
 
   it("imports rows from a real store-page-shaped fixture", async () => {
@@ -910,5 +1042,278 @@ describe("worker HTTP API acceptance", () => {
       { headers: { cookie } },
     );
     expect(response.status).toBe(200);
+  });
+});
+
+const sourceUrlFixture = "https://www.example.com/a";
+const rejectedSourceUrls = [
+  "http://www.example.com/a",
+  "ftp://www.example.com/a",
+  "file:///etc/passwd",
+  "https://user:secret@www.example.com/a",
+  "https://localhost/",
+  "https://api.localhost/",
+  "https://127.0.0.1/",
+  "https://0.0.0.0/",
+  "https://10.0.0.1/",
+  "https://172.16.0.1/",
+  "https://192.168.0.1/",
+  "https://169.254.169.254/latest/meta-data/",
+  "https://[::1]/",
+  "https://[::]/",
+  "https://[fc00::1]/",
+  "https://[fe80::1]/",
+  "https://[::ffff:127.0.0.1]/",
+  "https://[::ffff:10.0.0.1]/",
+  "not a url",
+];
+
+describe("PATCH /api/sources/:id source URL validation", () => {
+  it("returns 400 INVALID_SOURCE_URL for each invalid URL and leaves the stored source unchanged", async () => {
+    const dependencies = await prepared();
+    const stored = {
+      id: "source-patch-1",
+      tenantId: tenant.id,
+      name: "Existing",
+      sourceUrl: sourceUrlFixture,
+      urls: [sourceUrlFixture],
+      stopped: false,
+    };
+    await dependencies.dataSources.save(stored);
+    const cookie = await loggedIn(dependencies);
+    for (const url of rejectedSourceUrls) {
+      const response = await requestJson(
+        createWorkerApp(dependencies),
+        `/api/sources/${stored.id}`,
+        { method: "PATCH", headers: { cookie }, body: { urls: [url] } },
+      );
+      expect(response.status, url).toBe(400);
+      const body = (await response.json()) as { error: { code: string } };
+      expect(body.error.code, url).toBe("INVALID_SOURCE_URL");
+      expect(await dependencies.dataSources.findById(stored.id), url).toEqual(
+        stored,
+      );
+    }
+  });
+});
+
+const pageKeyMigrationBytes = new Uint8Array([
+  0, 255, 128, 10, 13, 0xe3, 0x81, 0x82,
+]);
+const superAdminAccount = {
+  id: "superadmin-1",
+  tenantId: null,
+  email: "superadmin@example.invalid",
+  displayName: "SuperAdmin",
+  suspended: false,
+  isSuperAdmin: true,
+};
+
+const createFakePageStorage = (seed: Record<string, Uint8Array>) => {
+  const objects = new Map<string, Uint8Array>(Object.entries(seed));
+  const writes: string[] = [];
+  const port: PageStoragePort = {
+    list: async (prefix) =>
+      [...objects.keys()].filter((key) => key.startsWith(prefix)),
+    get: async (key) => objects.get(key) ?? null,
+    put: async (key, value) => {
+      writes.push(`put ${key}`);
+      objects.set(
+        key,
+        typeof value === "string"
+          ? new TextEncoder().encode(value)
+          : new Uint8Array(value),
+      );
+    },
+    delete: async (key) => {
+      writes.push(`delete ${key}`);
+      objects.delete(key);
+    },
+  };
+  return { port, objects, writes };
+};
+
+describe("POST /api/admin/page-key-migration", () => {
+  const legacyKey = `pages/${encodeURIComponent(sourceUrlFixture)}`;
+  const tenantKey = `tenants/${tenant.id}/pages/${encodeURIComponent(sourceUrlFixture)}`;
+  const expectedPlanned = [{ fromKey: legacyKey, toKey: tenantKey }];
+
+  const importsReportingEverySource = {
+    latestImportId: async () => "import-1",
+  };
+
+  const withPageStorage = (
+    dependencies: Awaited<ReturnType<typeof prepared>>,
+    port: PageStoragePort,
+  ) => ({
+    ...dependencies,
+    pageStorage: port,
+    imports: importsReportingEverySource,
+  });
+
+  const seedSource = async (
+    dependencies: Awaited<ReturnType<typeof prepared>>,
+  ) => {
+    await dependencies.dataSources.save({
+      id: "source-migration-1",
+      tenantId: tenant.id,
+      name: "Migrated",
+      sourceUrl: sourceUrlFixture,
+      urls: [sourceUrlFixture],
+      stopped: false,
+    });
+  };
+
+  const superAdminCookie = async (
+    dependencies: Awaited<ReturnType<typeof prepared>>,
+  ) => {
+    await dependencies.users.save({
+      ...superAdminAccount,
+      passwordHash: await testPasswordHasher.hashPassword("correct-password"),
+    });
+    const login = await requestJson(
+      createWorkerApp(dependencies),
+      "/api/auth/login",
+      {
+        method: "POST",
+        body: { email: superAdminAccount.email, password: "correct-password" },
+      },
+    );
+    return cookieFrom(login);
+  };
+
+  it("returns 403 for a tenant owner and performs no storage writes", async () => {
+    const dependencies = await prepared();
+    await seedSource(dependencies);
+    const storage = createFakePageStorage({
+      [legacyKey]: pageKeyMigrationBytes,
+    });
+    const cookie = await loggedIn(dependencies);
+    const response = await requestJson(
+      createWorkerApp(withPageStorage(dependencies, storage.port)),
+      "/api/admin/page-key-migration",
+      { method: "POST", headers: { cookie }, body: { apply: true } },
+    );
+    expect(response.status).toBe(403);
+    expect(storage.writes).toEqual([]);
+    expect(storage.objects.has(legacyKey)).toBe(true);
+    expect(storage.objects.has(tenantKey)).toBe(false);
+  });
+
+  it("returns the planned moves with apply false and performs no writes", async () => {
+    const dependencies = await prepared();
+    await seedSource(dependencies);
+    const storage = createFakePageStorage({
+      [legacyKey]: pageKeyMigrationBytes,
+    });
+    const withStorage = withPageStorage(dependencies, storage.port);
+    const cookie = await superAdminCookie(withStorage);
+    const response = await requestJson(
+      createWorkerApp(withStorage),
+      "/api/admin/page-key-migration",
+      { method: "POST", headers: { cookie }, body: { apply: false } },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      result: {
+        applied: false,
+        planned: expectedPlanned,
+        copiedKeys: [],
+        failures: [],
+        unmapped: [],
+        alreadyMigrated: [],
+      },
+    });
+    expect(storage.writes).toEqual([]);
+    expect(storage.objects.has(legacyKey)).toBe(true);
+  });
+
+  it("copies the pages with apply true and the new keys hold the same bytes", async () => {
+    const dependencies = await prepared();
+    await seedSource(dependencies);
+    const storage = createFakePageStorage({
+      [legacyKey]: pageKeyMigrationBytes,
+    });
+    const withStorage = withPageStorage(dependencies, storage.port);
+    const cookie = await superAdminCookie(withStorage);
+    const response = await requestJson(
+      createWorkerApp(withStorage),
+      "/api/admin/page-key-migration",
+      { method: "POST", headers: { cookie }, body: { apply: true } },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      result: {
+        applied: true,
+        planned: expectedPlanned,
+        copiedKeys: [legacyKey],
+        failures: [],
+        unmapped: [],
+        alreadyMigrated: [],
+      },
+    });
+    expect(storage.objects.get(tenantKey)).toEqual(pageKeyMigrationBytes);
+  });
+
+  it("copies a legacy key shared by two tenants once in copiedKeys and writes a key for each tenant", async () => {
+    const dependencies = await prepared();
+    const secondTenant = { ...tenant, id: "tenant-2", name: "Second tenant" };
+    await dependencies.tenants.save(secondTenant);
+    await dependencies.dataSources.save({
+      id: "source-migration-1",
+      tenantId: tenant.id,
+      name: "Migrated",
+      sourceUrl: sourceUrlFixture,
+      urls: [sourceUrlFixture],
+      stopped: false,
+    });
+    await dependencies.dataSources.save({
+      id: "source-migration-2",
+      tenantId: secondTenant.id,
+      name: "Migrated for second tenant",
+      sourceUrl: sourceUrlFixture,
+      urls: [sourceUrlFixture],
+      stopped: false,
+    });
+    const secondTenantKey = `tenants/${secondTenant.id}/pages/${encodeURIComponent(sourceUrlFixture)}`;
+    const storage = createFakePageStorage({
+      [legacyKey]: pageKeyMigrationBytes,
+    });
+    const withStorage = withPageStorage(dependencies, storage.port);
+    const cookie = await superAdminCookie(withStorage);
+    const response = await requestJson(
+      createWorkerApp(withStorage),
+      "/api/admin/page-key-migration",
+      { method: "POST", headers: { cookie }, body: { apply: true } },
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      result: { copiedKeys: string[]; failures: unknown[] };
+    };
+    expect(body.result.copiedKeys).toEqual([legacyKey]);
+    expect(body.result.failures).toEqual([]);
+    expect(storage.objects.get(tenantKey)).toEqual(pageKeyMigrationBytes);
+    expect(storage.objects.get(secondTenantKey)).toEqual(pageKeyMigrationBytes);
+  });
+
+  it("returns an alreadyMigrated array in the result, empty when no legacy key already has its tenant destinations", async () => {
+    const dependencies = await prepared();
+    await seedSource(dependencies);
+    const storage = createFakePageStorage({
+      [legacyKey]: pageKeyMigrationBytes,
+    });
+    const withStorage = withPageStorage(dependencies, storage.port);
+    const cookie = await superAdminCookie(withStorage);
+    const response = await requestJson(
+      createWorkerApp(withStorage),
+      "/api/admin/page-key-migration",
+      { method: "POST", headers: { cookie }, body: { apply: true } },
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      result: { alreadyMigrated: unknown };
+    };
+    expect(Array.isArray(body.result.alreadyMigrated)).toBe(true);
+    expect(body.result.alreadyMigrated).toEqual([]);
   });
 });

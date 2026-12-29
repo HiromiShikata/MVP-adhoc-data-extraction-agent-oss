@@ -2,12 +2,12 @@ import { WebCryptoSecretCipher } from "../adapter/crypto/WebCryptoSecretCipher";
 import { HttpImportPage } from "../adapter/import/HttpImportPage";
 import { AmazonSesEmailSender } from "../adapter/mail/AmazonSesEmailSender";
 import { WorkersAiModel } from "../adapter/model/WorkersAiModel";
+import { DohHostResolver } from "../adapter/network/DohHostResolver";
 import { D1AccountInvitationRepository } from "../adapter/repository/D1AccountInvitationRepository";
 import { D1AiCapNoticeRepository } from "../adapter/repository/D1AiCapNoticeRepository";
 import { D1AiUsageRepository } from "../adapter/repository/D1AiUsageRepository";
 import { D1AuditLogRepository } from "../adapter/repository/D1AuditLogRepository";
 import { D1DataSourceRepository } from "../adapter/repository/D1DataSourceRepository";
-import { D1FileImportRepository } from "../adapter/repository/D1FileImportRepository";
 import { D1ImportedRowRepository } from "../adapter/repository/D1ImportedRowRepository";
 import { D1OperatorErrorRecordRepository } from "../adapter/repository/D1OperatorErrorRecordRepository";
 import { D1QuestionRepository } from "../adapter/repository/D1QuestionRepository";
@@ -23,10 +23,7 @@ import { D1UserRepository } from "../adapter/repository/D1UserRepository";
 import { D1SqlExecutor } from "../adapter/sql/D1SqlExecutor";
 import { FetchOidcProvider } from "../adapter/sso/FetchOidcProvider";
 import { R2FileStorage } from "../adapter/storage/R2FileStorage";
-import {
-  GENERAL_IMPORT_HOSTS,
-  parseAllowedImportHosts,
-} from "../domain/import/allowedImportHosts";
+import { parseAllowedImportHosts } from "../domain/import/allowedImportHosts";
 import { productionPasswordHasher } from "../domain/password/passwordHash";
 import type { SecretCipherPort } from "../domain/usecase/adapter-interface/crypto/SecretCipherPort";
 import type { RateLimitBinding } from "./app";
@@ -50,6 +47,7 @@ type Environment = {
   RATE_LIMIT_IP_AND_EMAIL?: RateLimitBinding;
   RATE_LIMIT_IP?: RateLimitBinding;
   ALLOW_UNLIMITED_ENTRY_FOR_LOCAL_DEVELOPMENT?: string;
+  DATA_SOURCE_GENERALIZATION_ENABLED?: string;
 };
 const secretCipherFrom = (
   keyBase64: string | undefined,
@@ -74,14 +72,19 @@ export const dependencies = (environment: Environment) => ({
       ) as Promise<unknown>,
   }),
   importPage: new HttpImportPage(
-    fetch.bind(globalThis),
+    undefined,
     new R2FileStorage(environment.FILES),
+    environment.DATA_SOURCE_GENERALIZATION_ENABLED === "true"
+      ? new DohHostResolver()
+      : undefined,
+    environment.DATA_SOURCE_GENERALIZATION_ENABLED === "true",
   ),
   accountInvitations: new D1AccountInvitationRepository(
     environment.DB,
     productionPasswordHasher,
   ),
   passwordHasher: productionPasswordHasher,
+  pageStorage: new R2FileStorage(environment.FILES),
   importedRows: new D1ImportedRowRepository(environment.DB),
   spotSupportRequests: new D1SpotSupportRequestRepository(environment.DB),
   aiUsage: new D1AiUsageRepository(environment.DB),
@@ -96,7 +99,7 @@ export const dependencies = (environment: Environment) => ({
   secretCipher: secretCipherFrom(environment.SSO_SECRET_ENCRYPTION_KEY),
   rules: new D1RuleRepository(environment.DB),
   sqlExecutor: new D1SqlExecutor(environment.DB),
-  imports: new D1FileImportRepository(environment.DB),
+  imports: new D1ImportedRowRepository(environment.DB),
   clock: { now: () => new Date().toISOString() },
   ids: { next: () => crypto.randomUUID() },
   tokens: { next: () => crypto.randomUUID() },
@@ -147,13 +150,18 @@ export const scheduled = (
 export default {
   scheduled,
   fetch(request: Request, environment: Environment) {
-    return createWorkerApp({
-      ...dependencies(environment),
-      allowedImportHosts: [
-        ...GENERAL_IMPORT_HOSTS,
-        ...parseAllowedImportHosts(environment.ALLOWED_IMPORT_HOSTS),
-      ],
-      gitCommit: environment.GIT_COMMIT ?? "development",
-    }).fetch(request);
+    return createWorkerApp(
+      {
+        ...dependencies(environment),
+        allowedImportHosts: parseAllowedImportHosts(
+          environment.ALLOWED_IMPORT_HOSTS,
+        ),
+        gitCommit: environment.GIT_COMMIT ?? "development",
+      },
+      {
+        DATA_SOURCE_GENERALIZATION_ENABLED:
+          environment.DATA_SOURCE_GENERALIZATION_ENABLED,
+      },
+    ).fetch(request);
   },
 };

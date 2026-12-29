@@ -18,3 +18,9 @@ export const isAllowedImportUrl = (
 };
 
 export const GENERAL_IMPORT_HOSTS: readonly string[] = [];
+
+// Under the generalized data source (flag ON), an empty list means any host; a non-empty list still narrows it.
+export const isImportHostAllowed = (
+  hostname: string,
+  allowedHosts: readonly string[],
+): boolean => allowedHosts.length === 0 || allowedHosts.includes(hostname);

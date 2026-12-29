@@ -43,6 +43,7 @@ WORKERS_AI_MODEL = "@cf/openai/gpt-oss-120b"
 GIT_COMMIT = "development"
 SES_REGION = "ap-northeast-1"
 MAIL_FROM = "noreply@example.com"
+DATA_SOURCE_GENERALIZATION_ENABLED = "false"
 
 [env.staging]
 name = "mvp-adhoc-data-extraction-agent-staging"
