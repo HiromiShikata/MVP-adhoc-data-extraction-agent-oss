@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { permissionItems } from "../../../domain/permission/permissionItems";
-import { api, send } from "../../api";
+import {
+  api,
+  getTenantSsoSettings,
+  saveTenantSsoSettings,
+  send,
+} from "../../api";
 import { Button } from "../../components/ui/button";
 import { Modal } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
+import { SsoSettingsForm } from "./adapter/presentation/SsoSettingsForm";
+import { ssoSaveErrorMessage } from "./adapter/presentation/ssoSaveErrorMessage";
 
 type Role = {
   id: string;
@@ -22,7 +29,7 @@ type User = {
 export const SettingsPage = ({
   kind,
 }: {
-  kind: "users" | "invitations" | "roles" | "new-role";
+  kind: "users" | "invitations" | "roles" | "new-role" | "tenant";
 }) => {
   const navigate = useNavigate();
   const [roles, setRoles] = useState<Role[]>([]);
@@ -33,11 +40,30 @@ export const SettingsPage = ({
   const [email, setEmail] = useState("");
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [grants, setGrants] = useState<string[]>([]);
+  const [tenantId, setTenantId] = useState<string | null>(null);
+  const [sso, setSso] = useState({
+    issuer: "",
+    clientId: "",
+    clientSecret: "",
+    enforceSso: false,
+  });
+  const [ssoMessage, setSsoMessage] = useState<string | null>(null);
   const load = useCallback(async () => {
     if (kind === "roles" || kind === "new-role" || kind === "invitations")
       setRoles((await api<{ roles: Role[] }>("/roles")).roles);
     if (kind === "users")
       setUsers((await api<{ users: User[] }>("/users")).users);
+    if (kind === "tenant") {
+      const me = await api<{ user: { tenantId: string | null } }>("/auth/me");
+      setTenantId(me.user.tenantId);
+      const settings = await getTenantSsoSettings();
+      setSso({
+        issuer: settings.issuer ?? "",
+        clientId: settings.clientId ?? "",
+        clientSecret: "",
+        enforceSso: settings.enforceSso ?? false,
+      });
+    }
     if (kind === "invitations")
       setInvitations(
         (await api<{ invitations: Record<string, unknown>[] }>("/invitations"))
@@ -96,7 +122,41 @@ export const SettingsPage = ({
       </section>
     );
   const title =
-    kind === "users" ? "ユーザー" : kind === "invitations" ? "招待" : "ロール";
+    kind === "users"
+      ? "ユーザー"
+      : kind === "invitations"
+        ? "招待"
+        : kind === "tenant"
+          ? "テナント設定"
+          : "ロール";
+  if (kind === "tenant" && tenantId)
+    return (
+      <section>
+        <div className="page-heading">
+          <h1>テナント設定</h1>
+        </div>
+        <SsoSettingsForm
+          loginUrl={`/api/sso/${tenantId}/start`}
+          {...sso}
+          onIssuerChange={(issuer) => setSso((old) => ({ ...old, issuer }))}
+          onClientIdChange={(clientId) =>
+            setSso((old) => ({ ...old, clientId }))
+          }
+          onClientSecretChange={(clientSecret) =>
+            setSso((old) => ({ ...old, clientSecret }))
+          }
+          onEnforceSsoChange={(enforceSso) =>
+            setSso((old) => ({ ...old, enforceSso }))
+          }
+          message={ssoMessage}
+          onSave={async () => {
+            setSsoMessage(
+              ssoSaveErrorMessage(await saveTenantSsoSettings(sso)),
+            );
+          }}
+        />
+      </section>
+    );
   return (
     <section>
       <div className="page-heading">

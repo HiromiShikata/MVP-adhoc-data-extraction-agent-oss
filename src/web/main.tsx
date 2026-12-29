@@ -182,7 +182,11 @@ const App = () => (
                 path={ssoSettingsPath}
                 element={
                   <PermissionRoute permission="tenant-settings.manage">
-                    <SsoSettingsPage />
+                    {ssoSettingsScreenOn ? (
+                      <SsoSettingsPage />
+                    ) : (
+                      <SettingsPage kind="tenant" />
+                    )}
                   </PermissionRoute>
                 }
               />
