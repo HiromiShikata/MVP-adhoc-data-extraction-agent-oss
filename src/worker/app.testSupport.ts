@@ -3,6 +3,7 @@ import { InMemoryEmailSender } from "../domain/mail/InMemoryEmailSender";
 import { InMemoryOperatorErrorRecordRepository } from "../domain/operatorNotice/InMemoryOperatorErrorRecordRepository";
 import type { PasswordHasher } from "../domain/password/passwordHash";
 import { testPasswordHasher } from "../domain/password/passwordHash.testSupport";
+import type { TenantExport } from "../domain/tenant/tenantExport";
 import type {
   EncryptedSecret,
   SecretCipherPort,
@@ -47,6 +48,10 @@ import type {
   SsoLoginAttemptRecord,
   SsoLoginAttemptRepository,
 } from "../domain/usecase/adapter-interface/repository/SsoLoginAttemptRepository";
+import type { TenantDataRepository } from "../domain/usecase/adapter-interface/repository/TenantDataRepository";
+import type { TenantExportFileRepository } from "../domain/usecase/adapter-interface/repository/TenantExportFileRepository";
+import type { TenantExportRepository } from "../domain/usecase/adapter-interface/repository/TenantExportRepository";
+import type { TenantFileRepository } from "../domain/usecase/adapter-interface/repository/TenantFileRepository";
 import type {
   TenantIdentityProviderRecord,
   TenantIdentityProviderRepository,
@@ -61,6 +66,7 @@ export type TenantRecord = {
   name: string;
   suspended: boolean;
   monthlyAiCapUsdMicros: number;
+  contractEndedAt: string | null;
 };
 export interface TenantRepository {
   save(tenant: TenantRecord): Promise<void>;
@@ -71,6 +77,7 @@ export type RoleRecord = {
   id: string;
   tenantId: string;
   name: string;
+  isOwner?: boolean;
   grants: { code: string; dataSourceId: string | null }[];
 };
 export interface RoleRepository {
@@ -376,7 +383,9 @@ class MemoryRoleRepository implements RoleRepository {
   readonly assignments: { userId: string; roleId: string }[] = [];
   constructor(readonly records: RoleRecord[]) {}
   async save(record: RoleRecord) {
-    this.records.push(record);
+    const index = this.records.findIndex((item) => item.id === record.id);
+    if (index === -1) this.records.push(record);
+    else this.records[index] = record;
   }
   async findById(id: string) {
     return this.records.find((record) => record.id === id) ?? null;
@@ -540,6 +549,34 @@ export const createInMemoryDependencies = () => {
     fetchJwks: async () => oidc.jwks,
     exchangeAuthorizationCode: async () => oidc.token,
   };
+  const tenantData: TenantDataRepository = {
+    exportTables: async () => [],
+    deleteTenantData: async () => {},
+  };
+  const tenantFiles: TenantFileRepository = {
+    deleteTenantFiles: async () => 0,
+  };
+  const tenantExportRecords = new Map<string, TenantExport>();
+  const tenantExports: TenantExportRepository = {
+    save: async (value) => {
+      tenantExportRecords.set(value.id, value);
+    },
+    findById: async (tenantId, exportId) => {
+      const found = tenantExportRecords.get(exportId);
+      return found && found.tenantId === tenantId ? found : null;
+    },
+    listByTenant: async (tenantId) =>
+      [...tenantExportRecords.values()].filter(
+        (value) => value.tenantId === tenantId,
+      ),
+  };
+  const tenantExportFileBytes = new Map<string, Uint8Array>();
+  const tenantExportFiles: TenantExportFileRepository = {
+    put: async (key, bytes) => {
+      tenantExportFileBytes.set(key, bytes);
+    },
+    get: async (key) => tenantExportFileBytes.get(key) ?? null,
+  };
   const dependencies = {
     state,
     users: new MemoryUserRepository(state.users),
@@ -575,6 +612,10 @@ export const createInMemoryDependencies = () => {
     mailFrom: null,
     allowUnlimitedEntryForLocalDevelopment: true,
     allowedImportHosts: ["www.example-brand.test"],
+    tenantData,
+    tenantFiles,
+    tenantExports,
+    tenantExportFiles,
     model,
     modelCalls,
     importPage,
@@ -582,6 +623,7 @@ export const createInMemoryDependencies = () => {
     clock: { now: () => "2026-01-01T00:00:00.000Z" },
     ids: { next: () => crypto.randomUUID() },
     tokens: { next: () => crypto.randomUUID() },
+    tenantExportEnabled: true,
   };
   return dependencies;
 };

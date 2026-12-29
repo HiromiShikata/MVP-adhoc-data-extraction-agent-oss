@@ -1,3 +1,3 @@
 export interface ImportPagePort {
-  fetchPage(url: string): Promise<string>;
+  fetchPage(url: string, tenantId: string): Promise<string>;
 }

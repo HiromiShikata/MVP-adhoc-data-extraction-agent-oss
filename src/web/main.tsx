@@ -13,6 +13,7 @@ import { NewRequestPage } from "./pages/request-new";
 import { RequestsPage } from "./pages/requests";
 import { RulesPage } from "./pages/rules";
 import { SettingsPage } from "./pages/settings";
+import { TenantExportPage } from "./pages/settings-tenant";
 import { SourceDetailPage } from "./pages/source-detail";
 import { SourcesPage } from "./pages/sources";
 import { SpotSupportPage } from "./pages/spot-support";
@@ -24,6 +25,7 @@ type Me = {
   isSuperAdmin: boolean;
   roleNames: string[];
   permissions: { code: string }[];
+  tenantExportEnabled: boolean;
 };
 const Private = ({ children }: { children: React.ReactNode }) => {
   const [me, setMe] = useState<Me | null>(null);
@@ -69,6 +71,18 @@ const SuperAdminRoute = ({ children }: { children: React.ReactNode }) => {
   }, []);
   if (!me) return <div className="center">読み込み中…</div>;
   return me.isSuperAdmin ? children : <Navigate to="/forbidden" replace />;
+};
+const TenantExportRoute = () => {
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => {
+    api<{ user: Me }>("/auth/me").then((response) => setMe(response.user));
+  }, []);
+  if (!me) return <div className="center">読み込み中…</div>;
+  return me.tenantExportEnabled === true ? (
+    <TenantExportPage />
+  ) : (
+    <Navigate to="/requests" replace />
+  );
 };
 const App = () => (
   <BrowserRouter>
@@ -174,6 +188,10 @@ const App = () => (
                     <SettingsPage kind="tenant" />
                   </PermissionRoute>
                 }
+              />
+              <Route
+                path="/settings/tenant/exports"
+                element={<TenantExportRoute />}
               />
               <Route path="*" element={<Navigate to="/requests" replace />} />
             </Routes>

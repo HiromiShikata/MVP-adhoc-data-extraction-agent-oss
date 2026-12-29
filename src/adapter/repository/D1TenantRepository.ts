@@ -13,12 +13,13 @@ export class D1TenantRepository implements TenantRepository {
       notifyEmail: row.notify_email as string | null,
       showCitations: Number(row.show_citations) === 1,
       blankRatioThreshold: Number(row.blank_ratio_threshold ?? 0.2),
+      contractEndedAt: (row.contract_ended_at as string | null) ?? null,
     };
   }
   async save(value: TenantRecord) {
     await this.database
       .prepare(
-        "INSERT INTO tenants (id,name,suspended,monthly_ai_cap_usd_micros,notify_email,show_citations,created_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,suspended=excluded.suspended,monthly_ai_cap_usd_micros=excluded.monthly_ai_cap_usd_micros,notify_email=excluded.notify_email,show_citations=excluded.show_citations",
+        "INSERT INTO tenants (id,name,suspended,monthly_ai_cap_usd_micros,notify_email,show_citations,contract_ended_at,created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,suspended=excluded.suspended,monthly_ai_cap_usd_micros=excluded.monthly_ai_cap_usd_micros,notify_email=excluded.notify_email,show_citations=excluded.show_citations,contract_ended_at=excluded.contract_ended_at",
       )
       .bind(
         value.id,
@@ -27,6 +28,7 @@ export class D1TenantRepository implements TenantRepository {
         value.monthlyAiCapUsdMicros,
         value.notifyEmail ?? null,
         value.showCitations === false ? 0 : 1,
+        value.contractEndedAt,
         new Date().toISOString(),
       )
       .run();
