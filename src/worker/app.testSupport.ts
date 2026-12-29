@@ -573,6 +573,7 @@ export const createInMemoryDependencies = () => {
     emailSender: new InMemoryEmailSender(),
     operatorEmail: null,
     mailFrom: null,
+    allowUnlimitedEntryForLocalDevelopment: true,
     allowedImportHosts: ["www.example-brand.test"],
     model,
     modelCalls,

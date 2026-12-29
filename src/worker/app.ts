@@ -23,6 +23,7 @@ import type { WorkerDependencies } from "./index";
 type Dependencies = WorkerDependencies & {
   allowedImportHosts: readonly string[];
   gitCommit?: string;
+  allowUnlimitedEntryForLocalDevelopment?: boolean;
   entryRateLimit?: {
     ipAndEmail: RateLimitBinding;
     ip: RateLimitBinding;
@@ -43,6 +44,16 @@ const plainError = (error: string, status: number) =>
   });
 const rateLimitResponse = () =>
   jsonError("RATE_LIMITED", "Too many requests", 429);
+const ENTRY_RATE_LIMIT_UNAVAILABLE_LOG =
+  "entry rate limit bindings are missing: login and invitation entries refuse requests";
+const entryRateLimitUnavailableResponse = () => {
+  console.error(ENTRY_RATE_LIMIT_UNAVAILABLE_LOG);
+  return jsonError(
+    "RATE_LIMIT_UNAVAILABLE",
+    "Entry rate limit is not configured",
+    503,
+  );
+};
 const clientIpOf = (request: Request) =>
   request.headers.get("cf-connecting-ip") ?? "unknown";
 const SSO_KEY_UNAVAILABLE_LOG =
@@ -232,7 +243,8 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         dependencies.entryRateLimit.ip.limit({ key: `ip:${ip}` }),
       ]);
       if (!ipAndEmail.success || !ipOnly.success) return rateLimitResponse();
-    }
+    } else if (dependencies.allowUnlimitedEntryForLocalDevelopment !== true)
+      return entryRateLimitUnavailableResponse();
     const loginUserRecord = await dependencies.users.findByEmail(loginEmail);
     if (
       loginUserRecord &&
@@ -408,7 +420,8 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         key: `ip:${clientIpOf(c.req.raw)}`,
       });
       if (!result.success) return rateLimitResponse();
-    }
+    } else if (dependencies.allowUnlimitedEntryForLocalDevelopment !== true)
+      return entryRateLimitUnavailableResponse();
     const input = await bodyOf(c.req.raw);
     const rawToken = c.req.param("token");
     const invitation =
@@ -482,7 +495,8 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         key: `ip:${clientIpOf(c.req.raw)}`,
       });
       if (!result.success) return rateLimitResponse();
-    }
+    } else if (dependencies.allowUnlimitedEntryForLocalDevelopment !== true)
+      return entryRateLimitUnavailableResponse();
     const rawToken = c.req.param("token");
     const invitation =
       await dependencies.accountInvitations.findByTokenHash(rawToken);

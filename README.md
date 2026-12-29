@@ -42,6 +42,8 @@ Cloudflare bindings and credentials are supplied through environment variables a
 npm run dev
 ```
 
+- Set `ALLOW_UNLIMITED_ENTRY_FOR_LOCAL_DEVELOPMENT=true` in a local `.dev.vars` file to turn off entry rate limits for local development only; without the bindings, the entries answer 503.
+
 ## Tests and checks
 
 ```sh

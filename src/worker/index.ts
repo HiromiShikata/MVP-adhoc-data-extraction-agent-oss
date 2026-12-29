@@ -48,6 +48,7 @@ type Environment = {
   ALLOWED_IMPORT_HOSTS?: string;
   RATE_LIMIT_IP_AND_EMAIL?: RateLimitBinding;
   RATE_LIMIT_IP?: RateLimitBinding;
+  ALLOW_UNLIMITED_ENTRY_FOR_LOCAL_DEVELOPMENT?: string;
 };
 const secretCipherFrom = (
   keyBase64: string | undefined,
@@ -110,6 +111,8 @@ export const dependencies = (environment: Environment) => ({
   }),
   operatorEmail: environment.OPERATOR_EMAIL ?? null,
   mailFrom: environment.MAIL_FROM ?? null,
+  allowUnlimitedEntryForLocalDevelopment:
+    environment.ALLOW_UNLIMITED_ENTRY_FOR_LOCAL_DEVELOPMENT === "true",
   ...(environment.RATE_LIMIT_IP_AND_EMAIL && environment.RATE_LIMIT_IP
     ? {
         entryRateLimit: {
