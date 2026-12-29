@@ -13,4 +13,5 @@ export interface TenantIdentityProviderRepository {
     tenantId: string,
   ): Promise<TenantIdentityProviderRecord | null>;
   save(record: TenantIdentityProviderRecord): Promise<void>;
+  delete(tenantId: string): Promise<void>;
 }

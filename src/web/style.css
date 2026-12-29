@@ -101,6 +101,10 @@ body {
   padding: 3px 8px;
   font-size: 12px;
 }
+.badge-success {
+  background: #e8f6ee;
+  color: #1f7a4a;
+}
 .account button {
   border: 0;
   background: transparent;
@@ -203,6 +207,19 @@ textarea {
 textarea {
   min-height: 130px;
   resize: vertical;
+}
+.readonly-code {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  background: var(--muted);
+  border: 0;
+  border-radius: 4px;
+  padding: 10px;
+  margin: 6px 0 16px;
+  word-break: break-all;
 }
 label {
   display: block;

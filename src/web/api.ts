@@ -51,7 +51,7 @@ const ssoSaveFailureCodes = [
 export const saveTenantSsoSettings = async (input: {
   issuer: string;
   clientId: string;
-  clientSecret: string;
+  clientSecret: string | null;
   enforceSso: boolean;
 }): Promise<SsoSaveResult> => {
   try {
@@ -63,5 +63,14 @@ export const saveTenantSsoSettings = async (input: {
       (code) => error instanceof ApiError && error.code === code,
     );
     return failure ?? "unavailable";
+  }
+};
+export const deleteTenantSsoSettings = async (): Promise<SsoSaveResult> => {
+  try {
+    await api<{ ok: true }>("/tenant/sso", { method: "DELETE" });
+    return "success";
+  } catch (error) {
+    console.error("SSO settings delete failed", error);
+    return "unavailable";
   }
 };
