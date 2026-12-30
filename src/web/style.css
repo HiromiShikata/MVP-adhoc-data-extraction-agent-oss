@@ -325,14 +325,12 @@ th {
   }
   .brand {
     position: static;
+    flex: none;
     width: auto;
     height: auto;
-    min-width: 0;
     background: transparent;
     color: #1e2973;
     padding: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .tenant-title {
