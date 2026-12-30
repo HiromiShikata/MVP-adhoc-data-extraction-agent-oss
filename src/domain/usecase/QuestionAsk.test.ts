@@ -720,7 +720,9 @@ describe("askQuestion", () => {
     };
     (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
       input.monthlyCapUsdMicros;
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
 
     try {
       await expect(askQuestion(questionDeps, input)).resolves.toEqual({
