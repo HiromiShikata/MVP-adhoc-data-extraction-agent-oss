@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { InMemoryEmailSender } from "../mail/InMemoryEmailSender";
-import type { EmailMessage, EmailSender, EmailSendResult } from "../mail/EmailSender";
 import { usdMicrosForUsage } from "../cost/aiCost";
+import type {
+  EmailMessage,
+  EmailSender,
+  EmailSendResult,
+} from "../mail/EmailSender";
+import { InMemoryEmailSender } from "../mail/InMemoryEmailSender";
 import type {
   ModelMessage,
   ModelPort,
   ModelTool,
   ModelTurn,
 } from "./adapter-interface/model/ModelPort";
-import type { AiUsageRepository } from "./adapter-interface/repository/AiUsageRepository";
 import type { AiCapNoticeRepository } from "./adapter-interface/repository/AiCapNoticeRepository";
+import type { AiUsageRepository } from "./adapter-interface/repository/AiUsageRepository";
 import type { AuditLogRepository } from "./adapter-interface/repository/AuditLogRepository";
 import type {
   DataSourceRecord,
@@ -83,16 +87,28 @@ class InMemoryAiUsageRepository implements AiUsageRepository {
 }
 
 class InMemoryAiCapNoticeRepository implements AiCapNoticeRepository {
-  readonly claims: { tenantId: string; monthIso: string; claimedAt: string }[] = [];
-  async claim(input: { tenantId: string; monthIso: string; claimedAt: string }) {
-    if (this.claims.some((claim) => claim.tenantId === input.tenantId && claim.monthIso === input.monthIso))
+  readonly claims: { tenantId: string; monthIso: string; claimedAt: string }[] =
+    [];
+  async claim(input: {
+    tenantId: string;
+    monthIso: string;
+    claimedAt: string;
+  }) {
+    if (
+      this.claims.some(
+        (claim) =>
+          claim.tenantId === input.tenantId &&
+          claim.monthIso === input.monthIso,
+      )
+    )
       return "already_claimed" as const;
     this.claims.push(input);
     return "claimed" as const;
   }
   async release(input: { tenantId: string; monthIso: string }) {
     const index = this.claims.findIndex(
-      (claim) => claim.tenantId === input.tenantId && claim.monthIso === input.monthIso,
+      (claim) =>
+        claim.tenantId === input.tenantId && claim.monthIso === input.monthIso,
     );
     if (index >= 0) this.claims.splice(index, 1);
   }
@@ -182,8 +198,15 @@ class InMemorySqlExecutor implements SqlExecutorPort {
 
 class SequencedModel implements ModelPort {
   calls = 0;
-  readonly inputs: { systemPrompt: string; messages: ModelMessage[]; tools: ModelTool[] }[] = [];
-  constructor(readonly responses: ModelResponse[], readonly failureAtCall?: number) {}
+  readonly inputs: {
+    systemPrompt: string;
+    messages: ModelMessage[];
+    tools: ModelTool[];
+  }[] = [];
+  constructor(
+    readonly responses: ModelResponse[],
+    readonly failureAtCall?: number,
+  ) {}
   async converse(_input: {
     systemPrompt: string;
     messages: ModelMessage[];
@@ -447,7 +470,13 @@ describe("askQuestion", () => {
       {
         name: "spot support",
         model: new SequencedModel([
-          turn([{ id: "support", name: "ask_spot_support", input: { reason: "Needs help" } }]),
+          turn([
+            {
+              id: "support",
+              name: "ask_spot_support",
+              input: { reason: "Needs help" },
+            },
+          ]),
         ]),
         expected: { ok: true, status: "spot_support" },
         expectedCost: usageCost,
@@ -462,7 +491,13 @@ describe("askQuestion", () => {
         name: "turn limit exceeded",
         model: new SequencedModel(
           Array.from({ length: 8 }, (_, index) =>
-            turn([{ id: `select-${index}`, name: "run_select", input: { sql: "SELECT store FROM imported_rows" } }]),
+            turn([
+              {
+                id: `select-${index}`,
+                name: "run_select",
+                input: { sql: "SELECT store FROM imported_rows" },
+              },
+            ]),
           ),
         ),
         expected: { ok: false, reason: "turn_limit_exceeded" },
@@ -471,50 +506,80 @@ describe("askQuestion", () => {
     ] as const;
 
     for (const testCase of cases) {
-      const questionDeps = deps(testCase.model, testCase.name === "row limit exceeded"
-        ? Array.from({ length: 10001 }, () => ({ store: "Store" }))
-        : undefined);
+      const questionDeps = deps(
+        testCase.model,
+        testCase.name === "row limit exceeded"
+          ? Array.from({ length: 10001 }, () => ({ store: "Store" }))
+          : undefined,
+      );
       const result = await askQuestion(questionDeps, input);
       expect(result).toMatchObject(testCase.expected);
-      expect((questionDeps.aiUsage as InMemoryAiUsageRepository).records).toHaveLength(1);
-      expect((questionDeps.aiUsage as InMemoryAiUsageRepository).records[0]?.costUsdMicros).toBe(
-        testCase.expectedCost,
-      );
+      expect(
+        (questionDeps.aiUsage as InMemoryAiUsageRepository).records,
+      ).toHaveLength(1);
+      expect(
+        (questionDeps.aiUsage as InMemoryAiUsageRepository).records[0]
+          ?.costUsdMicros,
+      ).toBe(testCase.expectedCost);
     }
   });
 
   it("records model cost when the model throws after an earlier call", async () => {
     const model = new SequencedModel(
-      [turn([{ id: "select-1", name: "run_select", input: { sql: "SELECT store FROM imported_rows" } }])],
+      [
+        turn([
+          {
+            id: "select-1",
+            name: "run_select",
+            input: { sql: "SELECT store FROM imported_rows" },
+          },
+        ]),
+      ],
       1,
     );
     const questionDeps = deps(model);
-    await expect(askQuestion(questionDeps, input)).rejects.toThrow("model failure");
-    expect((questionDeps.aiUsage as InMemoryAiUsageRepository).records).toEqual([
-      expect.objectContaining({ costUsdMicros: usageCost }),
-    ]);
+    await expect(askQuestion(questionDeps, input)).rejects.toThrow(
+      "model failure",
+    );
+    expect((questionDeps.aiUsage as InMemoryAiUsageRepository).records).toEqual(
+      [expect.objectContaining({ costUsdMicros: usageCost })],
+    );
   });
 
   it("records model cost when SQL execution throws", async () => {
     const model = new SequencedModel([
-      turn([{ id: "select-1", name: "run_select", input: { sql: "SELECT store FROM imported_rows" } }]),
+      turn([
+        {
+          id: "select-1",
+          name: "run_select",
+          input: { sql: "SELECT store FROM imported_rows" },
+        },
+      ]),
     ]);
     const questionDeps = deps(model);
-    questionDeps.sqlExecutor = new InMemorySqlExecutor([], new Error("SQL failure"));
-    await expect(askQuestion(questionDeps, input)).rejects.toThrow("SQL failure");
-    expect((questionDeps.aiUsage as InMemoryAiUsageRepository).records).toEqual([
-      expect.objectContaining({ costUsdMicros: usageCost }),
-    ]);
+    questionDeps.sqlExecutor = new InMemorySqlExecutor(
+      [],
+      new Error("SQL failure"),
+    );
+    await expect(askQuestion(questionDeps, input)).rejects.toThrow(
+      "SQL failure",
+    );
+    expect((questionDeps.aiUsage as InMemoryAiUsageRepository).records).toEqual(
+      [expect.objectContaining({ costUsdMicros: usageCost })],
+    );
   });
 
   it("does not record usage when the model is never called", async () => {
     const capped = deps(answerModel());
-    (capped.aiUsage as InMemoryAiUsageRepository).spent = input.monthlyCapUsdMicros;
+    (capped.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
     await expect(askQuestion(capped, input)).resolves.toEqual({
       ok: false,
       reason: "cost_cap_reached",
     });
-    expect((capped.aiUsage as InMemoryAiUsageRepository).records).toHaveLength(0);
+    expect((capped.aiUsage as InMemoryAiUsageRepository).records).toHaveLength(
+      0,
+    );
 
     const noSource = deps(answerModel());
     noSource.dataSources = new InMemoryDataSourceRepository([]);
@@ -522,19 +587,27 @@ describe("askQuestion", () => {
       ok: false,
       reason: "no_data_source",
     });
-    expect((noSource.aiUsage as InMemoryAiUsageRepository).records).toHaveLength(0);
+    expect(
+      (noSource.aiUsage as InMemoryAiUsageRepository).records,
+    ).toHaveLength(0);
   });
 
   it("sends one cap notice to the tenant notify address per month", async () => {
     const questionDeps = deps(answerModel());
-    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent = input.monthlyCapUsdMicros;
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
     const emailSender = questionDeps.emailSender as InMemoryEmailSender;
-    const cappedInput = { ...input, tenantNotifyEmail: "notify@example.invalid" };
+    const cappedInput = {
+      ...input,
+      tenantNotifyEmail: "notify@example.invalid",
+    };
     await expect(askQuestion(questionDeps, cappedInput)).resolves.toEqual({
       ok: false,
       reason: "cost_cap_reached",
     });
-    await expect(askQuestion(questionDeps, { ...cappedInput, questionId: "question-2" })).resolves.toEqual({
+    await expect(
+      askQuestion(questionDeps, { ...cappedInput, questionId: "question-2" }),
+    ).resolves.toEqual({
       ok: false,
       reason: "cost_cap_reached",
     });
@@ -544,17 +617,21 @@ describe("askQuestion", () => {
 
   it("sends the cap notice to each tenant owner when notify email is empty", async () => {
     const questionDeps = deps(answerModel());
-    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent = input.monthlyCapUsdMicros;
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
     const result = await askQuestion(questionDeps, input);
     expect(result).toEqual({ ok: false, reason: "cost_cap_reached" });
-    expect((questionDeps.emailSender as InMemoryEmailSender).sent.map((message) => message.to)).toEqual([
-      "owner@example.invalid",
-    ]);
+    expect(
+      (questionDeps.emailSender as InMemoryEmailSender).sent.map(
+        (message) => message.to,
+      ),
+    ).toEqual(["owner@example.invalid"]);
   });
 
   it("sends a new cap notice in a different month", async () => {
     const questionDeps = deps(answerModel());
-    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent = input.monthlyCapUsdMicros;
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
     await askQuestion(questionDeps, input);
     await askQuestion(questionDeps, {
       ...input,
@@ -562,16 +639,22 @@ describe("askQuestion", () => {
       nowIso: "2026-02-01T00:00:00.000Z",
       monthIso: "2026-02-01",
     });
-    expect((questionDeps.emailSender as InMemoryEmailSender).sent).toHaveLength(2);
+    expect((questionDeps.emailSender as InMemoryEmailSender).sent).toHaveLength(
+      2,
+    );
   });
 
   it("keeps cap refusal unchanged and retries after a failed notice while notifying the operator", async () => {
     const questionDeps = deps(answerModel());
     const emailSender = new FailFirstEmailSender();
     questionDeps.emailSender = emailSender;
-    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent = input.monthlyCapUsdMicros;
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
     const first = await askQuestion(questionDeps, input);
-    const second = await askQuestion(questionDeps, { ...input, questionId: "question-2" });
+    const second = await askQuestion(questionDeps, {
+      ...input,
+      questionId: "question-2",
+    });
     expect(first).toEqual({ ok: false, reason: "cost_cap_reached" });
     expect(second).toEqual({ ok: false, reason: "cost_cap_reached" });
     expect(emailSender.messages).toHaveLength(3);
@@ -583,18 +666,32 @@ describe("askQuestion", () => {
   it("does not send a cap notice for a request that is not refused", async () => {
     const questionDeps = deps(answerModel());
     await askQuestion(questionDeps, input);
-    expect((questionDeps.emailSender as InMemoryEmailSender).sent).toHaveLength(0);
+    expect((questionDeps.emailSender as InMemoryEmailSender).sent).toHaveLength(
+      0,
+    );
   });
 
   it("defines ask_spot_support with Japanese instructions and a Japanese reason description", async () => {
     const model = new SequencedModel([
-      turn([{ id: "support", name: "ask_spot_support", input: { reason: "Needs help" } }]),
+      turn([
+        {
+          id: "support",
+          name: "ask_spot_support",
+          input: { reason: "Needs help" },
+        },
+      ]),
     ]);
     await askQuestion(deps(model), input);
-    const tool = model.inputs[0]?.tools.find(({ name }) => name === "ask_spot_support");
+    const tool = model.inputs[0]?.tools.find(
+      ({ name }) => name === "ask_spot_support",
+    );
     expect(tool?.description).toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/u);
     expect(tool?.inputSchema).toMatchObject({
-      properties: { reason: { description: expect.stringMatching(/[\u3040-\u30ff\u4e00-\u9fff]/u) } },
+      properties: {
+        reason: {
+          description: expect.stringMatching(/[\u3040-\u30ff\u4e00-\u9fff]/u),
+        },
+      },
     });
   });
 });
