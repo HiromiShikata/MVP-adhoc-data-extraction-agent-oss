@@ -709,6 +709,85 @@ describe("askQuestion", () => {
     expect(emailSender.messages[2]?.to).toBe("owner@example.invalid");
   });
 
+  it("keeps the notice claim after partial delivery to tenant owners", async () => {
+    const questionDeps = deps(answerModel());
+    const messages: EmailMessage[] = [];
+    let sendCount = 0;
+    questionDeps.emailSender = {
+      async send(message) {
+        messages.push(message);
+        sendCount += 1;
+        if (sendCount === 2)
+          return { status: "failed", reason: "temporary failure" };
+        return { status: "sent", messageId: `in-memory-${sendCount}` };
+      },
+    };
+    questionDeps.listTenantOwnerEmails = async () => [
+      "owner-1@example.invalid",
+      "owner-2@example.invalid",
+    ];
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+
+    const first = await askQuestion(questionDeps, input);
+    const second = await askQuestion(questionDeps, {
+      ...input,
+      questionId: "question-2",
+    });
+
+    expect(first).toEqual({ ok: false, reason: "cost_cap_reached" });
+    expect(second).toEqual({ ok: false, reason: "cost_cap_reached" });
+    expect(messages.map((message) => message.to)).toEqual([
+      "owner-1@example.invalid",
+      "owner-2@example.invalid",
+      "operator@example.invalid",
+    ]);
+  });
+
+  it("keeps the cap refusal when releasing a failed notice claim throws", async () => {
+    const questionDeps = deps(answerModel());
+    const emailSender = new FailFirstEmailSender();
+    questionDeps.emailSender = emailSender;
+    questionDeps.aiCapNoticeRepository = {
+      claim: async () => "claimed",
+      release: async () => {
+        throw new Error("release failure");
+      },
+    };
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+
+    await expect(askQuestion(questionDeps, input)).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    expect(emailSender.messages.map((message) => message.to)).toContain(
+      "operator@example.invalid",
+    );
+  });
+
+  it("keeps the cap refusal when both notice and operator delivery fail", async () => {
+    const questionDeps = deps(answerModel());
+    const messages: EmailMessage[] = [];
+    questionDeps.emailSender = {
+      async send(message) {
+        messages.push(message);
+        return { status: "failed", reason: "temporary failure" };
+      },
+    };
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+
+    await expect(askQuestion(questionDeps, input)).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    expect(messages.map((message) => message.to)).toEqual([
+      "owner@example.invalid",
+      "operator@example.invalid",
+    ]);
+  });
+
   it("does not send a cap notice for a request that is not refused", async () => {
     const questionDeps = deps(answerModel());
     await askQuestion(questionDeps, input);
