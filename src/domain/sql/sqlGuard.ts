@@ -66,6 +66,7 @@ const isWord = (token: SqlToken | undefined, value?: string) =>
 const migrationTableNames = new Set([
   "account_invitations",
   "ai_usage",
+  "ai_cap_notices",
   "answers",
   "audit_logs",
   "citations",

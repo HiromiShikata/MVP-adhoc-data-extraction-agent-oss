@@ -139,51 +139,73 @@ export const askQuestion = async (
   ) {
     if (!dependencies.aiCapNoticeRepository)
       return { ok: false, reason: "cost_cap_reached" };
-    const claimResult = await dependencies.aiCapNoticeRepository.claim({
-      tenantId: input.tenantId,
-      monthIso: input.monthIso,
-      claimedAt: input.nowIso,
-    });
-    if (claimResult === "claimed") {
-      const recipients = input.tenantNotifyEmail
-        ? [input.tenantNotifyEmail]
-        : await dependencies.listTenantOwnerEmails(input.tenantId);
-      let sendFailed = false;
-      for (const recipient of recipients) {
+    const reportNoticeFailure = async (detail: string): Promise<void> => {
+      try {
+        const reportResult = await notifyOperatorImmediately(
+          {
+            emailSender: dependencies.emailSender,
+            operatorEmail: dependencies.operatorEmail,
+            mailFrom: dependencies.mailFromAddress,
+          },
+          {
+            category: "paymentNotificationFailure",
+            detail,
+            occurredAt: input.nowIso,
+          },
+        );
+        if (reportResult.status === "failed")
+          console.error(reportResult.reason);
+      } catch (notificationError) {
+        console.error(notificationError);
+      }
+    };
+    try {
+      const claimResult = await dependencies.aiCapNoticeRepository.claim({
+        tenantId: input.tenantId,
+        monthIso: input.monthIso,
+        claimedAt: input.nowIso,
+      });
+      if (claimResult === "claimed") {
+        const releaseClaim = async (): Promise<void> => {
+          try {
+            await dependencies.aiCapNoticeRepository.release({
+              tenantId: input.tenantId,
+              monthIso: input.monthIso,
+            });
+          } catch (releaseError) {
+            await reportNoticeFailure(
+              `AI cap notice claim release failed for tenant ${input.tenantId} in ${input.monthIso}: ${String(releaseError)}`,
+            );
+          }
+        };
         try {
-          const sendResult = await dependencies.emailSender.send({
-            from: dependencies.mailFromAddress,
-            to: recipient,
-            subject: "AI利用上限に達しました",
-            textBody: `テナントのAI利用上限に達したため、${input.monthIso}の質問受付を停止しています。`,
-          });
-          if (sendResult.status === "failed") sendFailed = true;
-        } catch {
-          sendFailed = true;
+          const recipients = input.tenantNotifyEmail
+            ? [input.tenantNotifyEmail]
+            : await dependencies.listTenantOwnerEmails(input.tenantId);
+          try {
+            for (const recipient of recipients) {
+              const sendResult = await dependencies.emailSender.send({
+                from: dependencies.mailFromAddress,
+                to: recipient,
+                subject: "AI利用上限に達しました",
+                textBody: `テナントのAI利用上限に達したため、${input.monthIso}の質問受付を停止しています。`,
+              });
+              if (sendResult.status === "failed")
+                throw new Error(sendResult.reason);
+            }
+          } catch (noticeError) {
+            await releaseClaim();
+            await reportNoticeFailure(
+              `AI cap notice delivery failed for tenant ${input.tenantId} in ${input.monthIso}: ${String(noticeError)}`,
+            );
+          }
+        } catch (ownerListError) {
+          await releaseClaim();
+          console.error(ownerListError);
         }
       }
-      if (sendFailed) {
-        await dependencies.aiCapNoticeRepository.release({
-          tenantId: input.tenantId,
-          monthIso: input.monthIso,
-        });
-        try {
-          await notifyOperatorImmediately(
-            {
-              emailSender: dependencies.emailSender,
-              operatorEmail: dependencies.operatorEmail,
-              mailFrom: dependencies.mailFromAddress,
-            },
-            {
-              category: "paymentNotificationFailure",
-              detail: `AI cap notice delivery failed for tenant ${input.tenantId} in ${input.monthIso}`,
-              occurredAt: input.nowIso,
-            },
-          );
-        } catch (notificationError) {
-          console.error(notificationError);
-        }
-      }
+    } catch (noticeError) {
+      console.error(noticeError);
     }
     return { ok: false, reason: "cost_cap_reached" };
   }
