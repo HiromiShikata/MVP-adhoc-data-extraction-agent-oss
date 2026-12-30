@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { usdMicrosForUsage } from "../cost/aiCost";
 import type {
   EmailMessage,
@@ -707,6 +707,31 @@ describe("askQuestion", () => {
     expect(emailSender.messages[0]?.to).toBe("owner@example.invalid");
     expect(emailSender.messages[1]?.to).toBe("operator@example.invalid");
     expect(emailSender.messages[2]?.to).toBe("owner@example.invalid");
+  });
+
+  it("returns the cap refusal when the operator notice itself throws", async () => {
+    const questionDeps = deps(answerModel());
+    const operatorError = new Error("operator notice failure");
+    questionDeps.emailSender = {
+      async send(message) {
+        if (message.to === "operator@example.invalid") throw operatorError;
+        return { status: "failed", reason: "owner delivery failure" };
+      },
+    };
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      await expect(askQuestion(questionDeps, input)).resolves.toEqual({
+        ok: false,
+        reason: "cost_cap_reached",
+      });
+      expect(consoleError).toHaveBeenCalledOnce();
+      expect(consoleError).toHaveBeenCalledWith(operatorError);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it("keeps the notice claim after partial delivery to tenant owners", async () => {
