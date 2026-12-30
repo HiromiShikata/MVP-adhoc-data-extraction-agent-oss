@@ -32,3 +32,15 @@ export const Tenant: Story = {
     children: <div className="p-8">コンテンツ</div>,
   },
 };
+export const LongNames: Story = {
+  args: {
+    me: {
+      name: "管理担当",
+      tenantName: "Example Tenant With A Very Long Name For Truncation Check",
+      isSuperAdmin: false,
+      roleNames: ["Example Long Role Name For Header Overflow Check"],
+      permissions: [],
+    },
+    children: <div className="p-8">コンテンツ</div>,
+  },
+};

@@ -7,10 +7,13 @@ export const useInvitationActivation = () => {
   const navigate = useNavigate();
   const [info, setInfo] = useState<InvitationInfo | null>(null);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
+    setLoading(true);
     api<InvitationInfo>(`/invitations/${token}`)
       .then(setInfo)
-      .catch(() => setInfo(null));
+      .catch(() => setInfo(null))
+      .finally(() => setLoading(false));
   }, [token]);
   const accept = async (password: string) => {
     try {
@@ -20,5 +23,5 @@ export const useInvitationActivation = () => {
       setError("アカウントを有効化できません");
     }
   };
-  return { info, error, accept };
+  return { loading, info, error, accept };
 };
