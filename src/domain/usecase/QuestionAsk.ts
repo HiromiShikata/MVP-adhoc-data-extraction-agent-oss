@@ -182,8 +182,9 @@ export const askQuestion = async (
           const recipients = input.tenantNotifyEmail
             ? [input.tenantNotifyEmail]
             : await dependencies.listTenantOwnerEmails(input.tenantId);
-          try {
-            for (const recipient of recipients) {
+          const failedRecipients: string[] = [];
+          for (const recipient of recipients) {
+            try {
               const sendResult = await dependencies.emailSender.send({
                 from: dependencies.mailFromAddress,
                 to: recipient,
@@ -192,12 +193,18 @@ export const askQuestion = async (
               });
               if (sendResult.status === "failed")
                 throw new Error(sendResult.reason);
+            } catch {
+              failedRecipients.push(recipient);
             }
-          } catch (noticeError) {
-            await releaseClaim();
+          }
+          if (failedRecipients.length > 0) {
+            if (failedRecipients.length === recipients.length)
+              await releaseClaim();
             await reportNoticeFailure(
-              `AI cap notice delivery failed for tenant ${input.tenantId} in ${input.monthIso}: ${String(noticeError)}`,
+              `AI cap notice delivery failed for tenant ${input.tenantId} in ${input.monthIso}; failed recipients: ${failedRecipients.join(", ")}`,
             );
+          } else if (recipients.length === 0) {
+            await releaseClaim();
           }
         } catch (ownerListError) {
           await releaseClaim();
