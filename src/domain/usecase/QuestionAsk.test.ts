@@ -628,6 +628,52 @@ describe("askQuestion", () => {
     ).toEqual(["owner@example.invalid"]);
   });
 
+  it("keeps the cost-cap refusal when claiming the notice fails", async () => {
+    const questionDeps = deps(answerModel());
+    const emailSender = questionDeps.emailSender as InMemoryEmailSender;
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+    questionDeps.aiCapNoticeRepository = {
+      claim: async () => {
+        throw new Error("claim failure");
+      },
+      release: async () => {},
+    };
+
+    await expect(askQuestion(questionDeps, input)).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    expect(emailSender.sent).toHaveLength(0);
+  });
+
+  it("releases the claim when listing tenant owners fails", async () => {
+    const questionDeps = deps(answerModel());
+    const emailSender = questionDeps.emailSender as InMemoryEmailSender;
+    const listTenantOwnerEmails = questionDeps.listTenantOwnerEmails;
+    let listCalls = 0;
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+    questionDeps.listTenantOwnerEmails = async (tenantId) => {
+      listCalls += 1;
+      if (listCalls === 1) throw new Error("owner list failure");
+      return listTenantOwnerEmails(tenantId);
+    };
+
+    await expect(askQuestion(questionDeps, input)).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    await expect(
+      askQuestion(questionDeps, { ...input, questionId: "question-2" }),
+    ).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    expect(listCalls).toBe(2);
+    expect(emailSender.sent).toHaveLength(1);
+  });
+
   it("sends a new cap notice in a different month", async () => {
     const questionDeps = deps(answerModel());
     (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
