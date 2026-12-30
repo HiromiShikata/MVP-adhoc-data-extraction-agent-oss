@@ -5,8 +5,8 @@
 #   REPOSITORY_VARIABLE_PROJECT_STATUS_FIELD_ID                the repository variable PROJECT_STATUS_FIELD_ID
 #   REPOSITORY_VARIABLE_PROJECT_AWAITING_WORKSPACE_OPTION_ID   the repository variable PROJECT_AWAITING_WORKSPACE_OPTION_ID
 #   REPOSITORY_VARIABLE_PROJECT_CLEAR_FIELD_ID                 the repository variable PROJECT_CLEAR_FIELD_ID
-# When PROJECT_V2_ID is empty, no board is selected and every output is empty. When it is set, the status
-# field and the awaiting-workspace option must be set too, and the clear field is optional.
+# When PROJECT_V2_ID is empty, the UMINO board defaults apply. When it is set, the status field and the
+# awaiting-workspace option must be set too, and the clear field is optional.
 # Output: one KEY=value line per setting, for appending to GITHUB_OUTPUT or for eval.
 set -euo pipefail
 
@@ -20,10 +20,10 @@ if [ -z "$CUSTOM_PROJECT_V2_ID" ]; then
     echo "PROJECT_V2_ID must be set when another project variable is set" >&2
     exit 1
   fi
-  PROJECT_V2_ID=""
-  STATUS_FIELD_ID=""
-  AWAITING_WORKSPACE_OPTION_ID=""
-  CLEAR_FIELD_ID=""
+  PROJECT_V2_ID=PVT_kwHOAGJHa84AFWnr
+  STATUS_FIELD_ID=PVTSSF_lAHOAGJHa84AFWnrzgDFcxE
+  AWAITING_WORKSPACE_OPTION_ID=d1c19cce
+  CLEAR_FIELD_ID=PVTF_lAHOAGJHa84AFWnrzgIk_H0
   SET_STATUS_WHEN_ADDED_BY_URL=false
 else
   if [ -z "$CUSTOM_STATUS_FIELD_ID" ] || [ -z "$CUSTOM_AWAITING_WORKSPACE_OPTION_ID" ]; then
