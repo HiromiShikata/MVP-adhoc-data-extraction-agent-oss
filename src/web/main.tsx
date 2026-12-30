@@ -94,9 +94,30 @@ const App = () => (
                   </PermissionRoute>
                 }
               />
-              <Route path="/sources" element={<SourcesPage />} />
-              <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
-              <Route path="/rules" element={<RulesPage />} />
+              <Route
+                path="/sources"
+                element={
+                  <PermissionRoute permission="data-sources.manage">
+                    <SourcesPage />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="/sources/:sourceId"
+                element={
+                  <PermissionRoute permission="data-sources.manage">
+                    <SourceDetailPage />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="/rules"
+                element={
+                  <PermissionRoute permission="rules-and-terms.manage">
+                    <RulesPage />
+                  </PermissionRoute>
+                }
+              />
               <Route
                 path="/admin/tenants"
                 element={
