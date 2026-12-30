@@ -69,6 +69,22 @@ test.describe("Storybook responsive UI", () => {
       height: 844,
     });
     await expectMobileHeaderConstraints(page);
+    const brandState = await page.locator(".brand").evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        clientWidth: element.clientWidth,
+        scrollWidth: element.scrollWidth,
+        text: element.textContent?.trim(),
+        textOverflow: style.textOverflow,
+        overflow: style.overflow,
+      };
+    });
+    expect(brandState.scrollWidth).toBeLessThanOrEqual(brandState.clientWidth);
+    expect(brandState.text).toBe("データ抽出");
+    expect(
+      brandState.textOverflow === "ellipsis" &&
+        brandState.overflow === "hidden",
+    ).toBe(false);
   });
 
   test("preserves the desktop header geometry", async ({ page }) => {
