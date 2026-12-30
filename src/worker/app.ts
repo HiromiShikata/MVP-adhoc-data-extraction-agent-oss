@@ -763,6 +763,24 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         audit: dependencies.auditLogs,
         terms: dependencies.terms,
         rules: dependencies.rules,
+        emailSender: dependencies.emailSender,
+        aiCapNoticeRepository: dependencies.aiCapNoticeRepository,
+        listTenantOwnerEmails: async (tenantId) => {
+          const users =
+            (await dependencies.users.listByTenant?.(tenantId)) ?? [];
+          const ownerUsers = await Promise.all(
+            users.map(async (user) =>
+              (await dependencies.roles.listForUser(user.id)).some(
+                (role) => role.isOwner,
+              )
+                ? user.email
+                : null,
+            ),
+          );
+          return ownerUsers.filter((email): email is string => email !== null);
+        },
+        mailFromAddress: dependencies.mailFrom ?? "",
+        operatorEmail: dependencies.operatorEmail,
       },
       {
         tenantId: tenantIdOf(a.identity),
@@ -772,6 +790,7 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         nowIso: now(),
         monthIso: now().slice(0, 7),
         monthlyCapUsdMicros: tenant?.monthlyAiCapUsdMicros ?? 50_000_000,
+        tenantNotifyEmail: tenant?.notifyEmail ?? null,
         aiBlankThreshold:
           typeof tenant?.blankRatioThreshold === "number"
             ? tenant.blankRatioThreshold
