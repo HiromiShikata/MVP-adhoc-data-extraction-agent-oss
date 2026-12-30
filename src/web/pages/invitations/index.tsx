@@ -2,6 +2,12 @@ import { InvitationActivationForm } from "./adapter/presentation/InvitationActiv
 import { useInvitationActivation } from "./adapter/repository/useInvitationActivation";
 export const InvitationPage = () => {
   const activation = useInvitationActivation();
+  if (activation.loading)
+    return (
+      <div className="center">
+        <p>読み込み中…</p>
+      </div>
+    );
   if (!activation.info)
     return (
       <div className="center">

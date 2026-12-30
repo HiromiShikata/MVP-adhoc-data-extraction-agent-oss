@@ -249,6 +249,11 @@ th {
   padding: 16px;
   cursor: pointer;
 }
+.support-item-text,
+.support-item-reason,
+.support-item-time {
+  display: block;
+}
 .two-col {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -321,15 +326,31 @@ th {
   .brand {
     position: static;
     width: auto;
+    height: auto;
+    min-width: 0;
     background: transparent;
     color: #1e2973;
     padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .tenant-title {
     display: block;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow: hidden;
     line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .account {
+    min-width: 0;
+  }
+  .account b {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .account span,
   .account button {
