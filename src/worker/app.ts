@@ -771,7 +771,7 @@ export const createWorkerApp = (dependencies: Dependencies) => {
           const ownerUsers = await Promise.all(
             users.map(async (user) =>
               (await dependencies.roles.listForUser(user.id)).some(
-                (role) => role.isOwner,
+                (role) => role.tenantId === tenantId && role.isOwner,
               )
                 ? user.email
                 : null,
