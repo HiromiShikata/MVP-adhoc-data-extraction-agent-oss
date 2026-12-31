@@ -25,10 +25,6 @@ describe("SQL guard", () => {
       name: "imported rows",
       sql: "SELECT * FROM imported_rows",
     },
-    {
-      name: "AI cap notices",
-      sql: "SELECT * FROM ai_cap_notices",
-    },
   ])("accepts migration-managed table access: $name", ({ sql }) => {
     const result = guardSelectSql(sql);
 
@@ -69,6 +65,7 @@ describe("SQL guard", () => {
       "PRAGMA table_info(imported_rows)",
       "VACUUM",
       "SELECT * FROM users",
+      "SELECT * FROM ai_cap_notices",
       "SELECT * FROM sqlite_master",
       "SELECT * FROM imported_rows -- comment",
       "SELECT * FROM imported_rows /* comment */",
