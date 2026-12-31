@@ -1,0 +1,2 @@
+CREATE TABLE subscriptions (tenant_id TEXT PRIMARY KEY REFERENCES tenants(id), stripe_customer_id TEXT, stripe_subscription_id TEXT UNIQUE, paid_through_at TEXT, cancel_at_period_end INTEGER NOT NULL DEFAULT 0, payment_failing INTEGER NOT NULL DEFAULT 0, last_invoice_event_at TEXT, last_subscription_event_at TEXT, updated_at TEXT NOT NULL);
+CREATE TABLE stripe_events (event_id TEXT PRIMARY KEY, applied_at TEXT NOT NULL);

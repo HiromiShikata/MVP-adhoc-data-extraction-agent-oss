@@ -16,6 +16,11 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
+    services:
+      stripe-mock:
+        image: stripemock/stripe-mock@sha256:a77358595cb30f2c7d48b42e8971f46456486e2cc04f6dc2465ca9057b48dd12
+        ports:
+          - 12111:12111
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
@@ -177,6 +182,8 @@ jobs:
       - run: npx vitest run --changed "${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}"
       # workerd and git integration tests. The SES test needs an external endpoint, so it stays out of CI.
       - run: npx vitest run --config vitest.integration.config.ts --exclude 'src/adapter/mail/**'
+        env:
+          STRIPE_MOCK_URL: http://127.0.0.1:12111
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 7

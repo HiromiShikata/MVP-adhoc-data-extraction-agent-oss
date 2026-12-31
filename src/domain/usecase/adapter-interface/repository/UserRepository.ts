@@ -6,6 +6,7 @@ export type UserRecord = {
   passwordHash: string | null;
   isSuperAdmin: boolean;
   suspended: boolean;
+  role?: string;
 };
 
 export interface UserRepository {

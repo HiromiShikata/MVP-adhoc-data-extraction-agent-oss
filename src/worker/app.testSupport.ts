@@ -1,3 +1,4 @@
+import type { SubscriptionRecord } from "../domain/billing/Subscription";
 import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
 import { InMemoryEmailSender } from "../domain/mail/InMemoryEmailSender";
 import { InMemoryOperatorErrorRecordRepository } from "../domain/operatorNotice/InMemoryOperatorErrorRecordRepository";
@@ -14,6 +15,7 @@ import type {
   OidcJwkSet,
   OidcProviderPort,
 } from "../domain/usecase/adapter-interface/oidc/OidcProviderPort";
+import type { PaymentGateway } from "../domain/usecase/adapter-interface/payment/PaymentGateway";
 import type {
   AccountInvitationRepository,
   InvitationRecord,
@@ -47,6 +49,8 @@ import type {
   SsoLoginAttemptRecord,
   SsoLoginAttemptRepository,
 } from "../domain/usecase/adapter-interface/repository/SsoLoginAttemptRepository";
+import type { StripeEventRepository } from "../domain/usecase/adapter-interface/repository/StripeEventRepository";
+import type { SubscriptionRepository } from "../domain/usecase/adapter-interface/repository/SubscriptionRepository";
 import type {
   TenantIdentityProviderRecord,
   TenantIdentityProviderRepository,
@@ -420,6 +424,108 @@ class MemoryRuleRepository implements RuleRepository {
     return this.records.filter((record) => record.tenantId === tenantId);
   }
 }
+class MemorySubscriptionRepository implements SubscriptionRepository {
+  readonly records: SubscriptionRecord[] = [];
+  saveCalls = 0;
+  endedCalls = 0;
+  async findByTenantId(id: string) {
+    return (
+      this.records.find((record) => record.tenantId === id) ?? {
+        tenantId: id,
+        stripeCustomerId: null,
+        stripeSubscriptionId: null,
+        paidThroughIso: null,
+        cancelAtPeriodEnd: false,
+        paymentFailing: false,
+        contractEndedAtIso: null,
+        lastInvoiceEventCreatedIso: null,
+        lastSubscriptionEventCreatedIso: null,
+      }
+    );
+  }
+  async findByStripeSubscriptionId(id: string) {
+    return (
+      this.records.find((record) => record.stripeSubscriptionId === id) ?? null
+    );
+  }
+  async save(record: SubscriptionRecord) {
+    this.saveCalls += 1;
+    const index = this.records.findIndex(
+      (item) => item.tenantId === record.tenantId,
+    );
+    if (index < 0) this.records.push(record);
+    else this.records[index] = record;
+  }
+  async recordContractEndedAt(tenantId: string, endedAtIso: string) {
+    this.endedCalls += 1;
+    const record = this.records.find((item) => item.tenantId === tenantId);
+    if (record) record.contractEndedAtIso = endedAtIso;
+  }
+  async saveIfEventTimesUnchanged(
+    record: SubscriptionRecord,
+    expected: Pick<
+      SubscriptionRecord,
+      "lastInvoiceEventCreatedIso" | "lastSubscriptionEventCreatedIso"
+    >,
+  ) {
+    const current = this.records.find(
+      (item) => item.tenantId === record.tenantId,
+    );
+    const currentInvoice = current?.lastInvoiceEventCreatedIso ?? null;
+    const currentSubscription =
+      current?.lastSubscriptionEventCreatedIso ?? null;
+    if (
+      currentInvoice !== expected.lastInvoiceEventCreatedIso ||
+      currentSubscription !== expected.lastSubscriptionEventCreatedIso
+    )
+      return false;
+    await this.save(record);
+    return true;
+  }
+}
+class MemoryStripeEventRepository implements StripeEventRepository {
+  readonly ids = new Set<string>();
+  async hasApplied(id: string) {
+    return this.ids.has(id);
+  }
+  async markApplied(id: string) {
+    this.ids.add(id);
+  }
+}
+class MemoryPaymentGateway implements PaymentGateway {
+  checkoutCalls = 0;
+  async createCheckoutUrl() {
+    this.checkoutCalls += 1;
+    return "https://checkout.stripe.test/session";
+  }
+  async createPortalUrl() {
+    return "https://billing.stripe.test/portal";
+  }
+  async retrieveSubscriptionPaidThroughIso() {
+    return "2026-02-01T00:00:00.000Z";
+  }
+  async verifyWebhook(input: Parameters<PaymentGateway["verifyWebhook"]>[0]) {
+    try {
+      const event = JSON.parse(input.rawBody) as {
+        id: string;
+        type: string;
+        created?: number;
+        data: { object: Record<string, unknown> };
+      };
+      return {
+        ok: true as const,
+        eventId: event.id,
+        type: event.type,
+        object: event.data.object,
+        createdIso: new Date(
+          (event.created ?? 1_767_225_600) * 1000,
+        ).toISOString(),
+      };
+    } catch {
+      return { ok: false as const, reason: "signature_mismatch" as const };
+    }
+  }
+}
 
 class MemoryTenantIdentityProviderRepository
   implements TenantIdentityProviderRepository
@@ -508,6 +614,7 @@ export const createInMemoryDependencies = () => {
     identityProviders: [] as TenantIdentityProviderRecord[],
     ssoAttempts: [] as SsoLoginAttemptRecord[],
     operatorErrorRecords: [],
+    subscriptions: [] as SubscriptionRecord[],
   };
   const modelCalls: Parameters<ModelPort["converse"]>[0][] = [];
   const model: ModelPort = {
@@ -575,6 +682,13 @@ export const createInMemoryDependencies = () => {
     mailFrom: null,
     allowUnlimitedEntryForLocalDevelopment: true,
     allowedImportHosts: ["www.example-brand.test"],
+    subscriptions: new MemorySubscriptionRepository(),
+    stripeEvents: new MemoryStripeEventRepository(),
+    payment: new MemoryPaymentGateway(),
+    publicBaseUrl: "https://app.test",
+    productName: "データ抽出エージェント",
+    monthlyAiCostLimitUsd: 20,
+    billingEnabled: false,
     model,
     modelCalls,
     importPage,
