@@ -1,13 +1,13 @@
 type SsoSettingsScreenProps = {
   loginUrl: string;
   callbackUrl: string;
-  enabled: boolean;
+  enforceSso: boolean;
   issuer: string;
   clientId: string;
   clientSecret: string;
   secretSaved: boolean;
   message: string | null;
-  onEnabledChange: (enabled: boolean) => void;
+  onEnforceSsoChange: (enforceSso: boolean) => void;
   onIssuerChange: (issuer: string) => void;
   onClientIdChange: (clientId: string) => void;
   onClientSecretChange: (clientSecret: string) => void;
@@ -25,10 +25,10 @@ export const SsoSettingsScreen = (props: SsoSettingsScreenProps) => (
       <label>
         <input
           type="checkbox"
-          checked={props.enabled}
-          onChange={(event) => props.onEnabledChange(event.target.checked)}
+          checked={props.enforceSso}
+          onChange={(event) => props.onEnforceSsoChange(event.target.checked)}
         />{" "}
-        <span>SSO ログインを有効にする</span>
+        <span>SSO のみでログイン</span>
       </label>
       <label>
         <span>Issuer</span>

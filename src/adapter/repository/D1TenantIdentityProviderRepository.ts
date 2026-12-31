@@ -39,10 +39,4 @@ export class D1TenantIdentityProviderRepository
       )
       .run();
   }
-  async delete(tenantId: string) {
-    await this.database
-      .prepare("DELETE FROM tenant_identity_providers WHERE tenant_id=?")
-      .bind(tenantId)
-      .run();
-  }
 }

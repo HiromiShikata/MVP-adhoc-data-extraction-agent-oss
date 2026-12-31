@@ -65,12 +65,3 @@ export const saveTenantSsoSettings = async (input: {
     return failure ?? "unavailable";
   }
 };
-export const deleteTenantSsoSettings = async (): Promise<SsoSaveResult> => {
-  try {
-    await api<{ ok: true }>("/tenant/sso", { method: "DELETE" });
-    return "success";
-  } catch (error) {
-    console.error("SSO settings delete failed", error);
-    return "unavailable";
-  }
-};

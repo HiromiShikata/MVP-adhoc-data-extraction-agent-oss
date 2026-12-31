@@ -1,80 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { ssoSaveRequestFor } from "./ssoSaveRequest";
+import { ssoSaveBodyFor } from "./ssoSaveRequest";
 
-describe("ssoSaveRequestFor", () => {
-  it("decides the save request from enabled, configured, and the typed values", () => {
+describe("ssoSaveBodyFor", () => {
+  it("builds the save body, sending an empty secret as null so the stored secret is kept", () => {
     const base = {
       issuer: "https://issuer.example.invalid",
       clientId: "client-1",
     };
     const cases = [
       {
-        name: "enabled with an empty secret keeps the stored secret as null",
-        input: {
-          ...base,
-          enabled: true,
-          configured: true,
-          clientSecret: "",
-          enforceSso: true,
-        },
-        expected: {
-          kind: "put",
-          body: { ...base, clientSecret: null, enforceSso: true },
-        },
+        name: "an empty secret is sent as null",
+        input: { ...base, clientSecret: "", enforceSso: true },
+        expected: { ...base, clientSecret: null, enforceSso: true },
       },
       {
-        name: "enabled with a typed secret sends it",
-        input: {
-          ...base,
-          enabled: true,
-          configured: false,
-          clientSecret: "typed-secret",
-          enforceSso: false,
-        },
-        expected: {
-          kind: "put",
-          body: { ...base, clientSecret: "typed-secret", enforceSso: false },
-        },
+        name: "a typed secret is sent as typed",
+        input: { ...base, clientSecret: "typed-secret", enforceSso: false },
+        expected: { ...base, clientSecret: "typed-secret", enforceSso: false },
       },
       {
-        name: "enabled preserves enforceSso false from the loaded settings",
-        input: {
-          ...base,
-          enabled: true,
-          configured: true,
-          clientSecret: "",
-          enforceSso: false,
-        },
-        expected: {
-          kind: "put",
-          body: { ...base, clientSecret: null, enforceSso: false },
-        },
-      },
-      {
-        name: "disabled on a configured tenant deletes the settings",
-        input: {
-          ...base,
-          enabled: false,
-          configured: true,
-          clientSecret: "",
-          enforceSso: true,
-        },
-        expected: { kind: "delete" },
-      },
-      {
-        name: "disabled on an unconfigured tenant sends nothing",
-        input: {
-          ...base,
-          enabled: false,
-          configured: false,
-          clientSecret: "",
-          enforceSso: false,
-        },
-        expected: { kind: "none" },
+        name: "enforceSso false is kept as false",
+        input: { ...base, clientSecret: "", enforceSso: false },
+        expected: { ...base, clientSecret: null, enforceSso: false },
       },
     ] as const;
     for (const testCase of cases)
-      expect(ssoSaveRequestFor(testCase.input), testCase.name).toEqual(
+      expect(ssoSaveBodyFor(testCase.input), testCase.name).toEqual(
         testCase.expected,
       );
   });

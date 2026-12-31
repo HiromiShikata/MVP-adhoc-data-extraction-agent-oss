@@ -435,10 +435,6 @@ class MemoryTenantIdentityProviderRepository
     if (index < 0) this.records.push(record);
     else this.records[index] = record;
   }
-  async delete(tenantId: string) {
-    const index = this.records.findIndex((item) => item.tenantId === tenantId);
-    if (index >= 0) this.records.splice(index, 1);
-  }
 }
 class MemorySsoLoginAttemptRepository implements SsoLoginAttemptRepository {
   constructor(readonly records: SsoLoginAttemptRecord[]) {}

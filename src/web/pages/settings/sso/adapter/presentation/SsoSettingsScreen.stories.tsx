@@ -9,13 +9,13 @@ type Story = StoryObj<typeof meta>;
 const unconfiguredArgs = {
   loginUrl: "https://data-extract.example.invalid/api/sso/tenant-1/start",
   callbackUrl: "https://data-extract.example.invalid/api/sso/callback",
-  enabled: false,
+  enforceSso: false,
   issuer: "",
   clientId: "",
   clientSecret: "",
   secretSaved: false,
   message: null,
-  onEnabledChange: () => {},
+  onEnforceSsoChange: () => {},
   onIssuerChange: () => {},
   onClientIdChange: () => {},
   onClientSecretChange: () => {},
@@ -27,7 +27,7 @@ export const Unconfigured: Story = {
 export const Configured: Story = {
   args: {
     ...unconfiguredArgs,
-    enabled: true,
+    enforceSso: true,
     issuer: "https://login.example.invalid/tenant-a",
     clientId: "client-1",
     secretSaved: true,

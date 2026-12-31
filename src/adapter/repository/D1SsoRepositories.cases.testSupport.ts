@@ -39,39 +39,4 @@ export const defineD1SsoRepositoryCases = (getDatabase: () => D1Database) => {
     await attempts.deleteByStateHash("hash");
     await expect(attempts.findByStateHash("hash")).resolves.toBeNull();
   });
-
-  it("deletes only the given tenant's identity provider and tolerates a tenant with none", async () => {
-    const database = getDatabase();
-    const providers = new D1TenantIdentityProviderRepository(database);
-    const remaining = {
-      tenantId: "tenant-2",
-      issuer: "https://issuer-2.example",
-      clientId: "client-2",
-      clientSecretCiphertext: "cipher-2",
-      clientSecretIv: "iv-2",
-      enforceSso: false,
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    };
-    await providers.save({
-      tenantId: "tenant-1",
-      issuer: "https://issuer.example",
-      clientId: "client-1",
-      clientSecretCiphertext: "cipher",
-      clientSecretIv: "iv",
-      enforceSso: true,
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    });
-    await providers.save(remaining);
-    await expect(providers.delete("tenant-1")).resolves.toBeUndefined();
-    await expect(providers.findByTenantId("tenant-1")).resolves.toBeNull();
-    await expect(providers.findByTenantId("tenant-2")).resolves.toEqual(
-      remaining,
-    );
-    await expect(
-      providers.delete("tenant-without-provider"),
-    ).resolves.toBeUndefined();
-    await expect(providers.findByTenantId("tenant-2")).resolves.toEqual(
-      remaining,
-    );
-  });
 };

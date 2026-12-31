@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   api,
-  deleteTenantSsoSettings,
   getTenantSsoSettings,
   saveTenantSsoSettings,
   type TenantSsoSettings,
 } from "../../../../../api";
 import type { SsoSaveResult } from "../../../domain/SsoSaveResult";
-import type { SsoSaveCommand } from "../../domain/ssoSaveRequest";
+import type { SsoSaveBody } from "../../domain/ssoSaveRequest";
 
 export const useTenantSsoSettings = () => {
   const [tenantId, setTenantId] = useState<string | null>(null);
@@ -22,10 +21,7 @@ export const useTenantSsoSettings = () => {
     void reload();
   }, [reload]);
   const save = useCallback(
-    (command: SsoSaveCommand): Promise<SsoSaveResult> =>
-      command.kind === "put"
-        ? saveTenantSsoSettings(command.body)
-        : deleteTenantSsoSettings(),
+    (body: SsoSaveBody): Promise<SsoSaveResult> => saveTenantSsoSettings(body),
     [],
   );
   return { tenantId, settings, reload, save };

@@ -15,7 +15,6 @@ import { resolveSpotSupportRequest } from "../domain/usecase/SpotSupportRequestR
 import { finishSsoLogin } from "../domain/usecase/SsoLoginFinish";
 import { startSsoLogin } from "../domain/usecase/SsoLoginStart";
 import { isPasswordLoginBlockedBySso } from "../domain/usecase/SsoPasswordLoginPolicy";
-import { deleteTenantSsoSettings } from "../domain/usecase/TenantSsoSettingsDelete";
 import { saveTenantSsoSettings } from "../domain/usecase/TenantSsoSettingsSave";
 import { loginUser } from "../domain/usecase/UserLogin";
 import { toPublicUser } from "../domain/user/toPublicUser";
@@ -1187,26 +1186,6 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       },
     );
     return result.ok ? c.json({ ok: true }) : plainError(result.reason, 400);
-  });
-  app.delete("/api/tenant/sso", async (c) => {
-    const a = await auth(c.req.raw, "tenant-settings.manage");
-    if (a.response) return a.response;
-    if (!dependencies.secretCipher) {
-      console.error(SSO_KEY_UNAVAILABLE_LOG);
-      return plainError("sso_not_configured_on_server", 503);
-    }
-    const result = await deleteTenantSsoSettings(
-      {
-        identityProviders: dependencies.identityProviders,
-        audit: dependencies.auditLogs,
-      },
-      {
-        tenantId: tenantIdOf(a.identity),
-        nowIso: now(),
-        actorUserId: a.identity.user.id,
-      },
-    );
-    return c.json(result);
   });
   app.get("/api/tenant/settings", async (c) => {
     const a = await auth(c.req.raw, "tenant-settings.manage");

@@ -3,9 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { SsoSettingsScreen } from "./SsoSettingsScreen";
 
-// Element-tree helpers: the presentational screen has no hooks, so it is called
-// as a plain function and the returned React element tree is searched for the
-// control that belongs to a label. No DOM library is installed for this package.
 type AnyElement = ReactElement<Record<string, unknown>>;
 type ScreenProps = Parameters<typeof SsoSettingsScreen>[0];
 const HANDLER_PROPS = ["onChange", "onCheckedChange", "onClick"] as const;
@@ -70,13 +67,13 @@ const countOccurrences = (haystack: string, needle: string): number =>
 const baseProps = (): ScreenProps => ({
   loginUrl: "https://app.example.invalid/api/sso/tenant-1/start",
   callbackUrl: "https://app.example.invalid/api/sso/callback",
-  enabled: false,
+  enforceSso: false,
   issuer: "",
   clientId: "",
   clientSecret: "",
   secretSaved: false,
   message: null,
-  onEnabledChange: vi.fn(),
+  onEnforceSsoChange: vi.fn(),
   onIssuerChange: vi.fn(),
   onClientIdChange: vi.fn(),
   onClientSecretChange: vi.fn(),
@@ -88,7 +85,7 @@ describe("SsoSettingsScreen", () => {
     const props = { ...baseProps(), issuer: "https://issuer.example.invalid" };
     const html = render(props);
     for (const label of [
-      "SSO ログインを有効にする",
+      "SSO のみでログイン",
       "Issuer",
       "SSO ログイン URL",
       "クライアント ID",
@@ -113,18 +110,18 @@ describe("SsoSettingsScreen", () => {
       "password",
     );
   });
-  it("shows the checkbox checked exactly when enabled is true", () => {
+  it("shows the checkbox checked exactly when enforceSso is true", () => {
     const cases = [
-      { enabled: true, checked: true },
-      { enabled: false, checked: false },
+      { enforceSso: true, checked: true },
+      { enforceSso: false, checked: false },
     ] as const;
     for (const testCase of cases)
       expect(
         controlFor(
-          screenTree({ ...baseProps(), enabled: testCase.enabled }),
-          "SSO ログインを有効にする",
+          screenTree({ ...baseProps(), enforceSso: testCase.enforceSso }),
+          "SSO のみでログイン",
         ).props.checked,
-        String(testCase.enabled),
+        String(testCase.enforceSso),
       ).toBe(testCase.checked);
   });
   it("calls the matching change handler when each field is typed into", () => {
@@ -156,18 +153,20 @@ describe("SsoSettingsScreen", () => {
       );
     }
   });
-  it("calls onEnabledChange with the opposite value when the checkbox is toggled", () => {
-    for (const enabled of [true, false]) {
-      const props = { ...baseProps(), enabled };
-      const control = controlFor(screenTree(props), "SSO ログインを有効にする");
+  it("calls onEnforceSsoChange with the opposite value when the checkbox is toggled", () => {
+    for (const enforceSso of [true, false]) {
+      const props = { ...baseProps(), enforceSso };
+      const control = controlFor(screenTree(props), "SSO のみでログイン");
       if (typeof control.props.onCheckedChange === "function")
-        (control.props.onCheckedChange as (value: boolean) => void)(!enabled);
+        (control.props.onCheckedChange as (value: boolean) => void)(
+          !enforceSso,
+        );
       else
         (control.props.onChange as (event: unknown) => void)({
-          target: { checked: !enabled },
+          target: { checked: !enforceSso },
         });
-      expect(props.onEnabledChange, String(enabled)).toHaveBeenCalledWith(
-        !enabled,
+      expect(props.onEnforceSsoChange, String(enforceSso)).toHaveBeenCalledWith(
+        !enforceSso,
       );
     }
   });
