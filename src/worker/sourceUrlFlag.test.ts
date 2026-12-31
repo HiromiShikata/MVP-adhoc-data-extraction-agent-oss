@@ -57,7 +57,6 @@ const loggedIn = async (
   return cookieFrom(response);
 };
 
-// An empty allowed host list is what production runs with when ALLOWED_IMPORT_HOSTS is unset.
 const appWithFlag = (
   dependencies: Awaited<ReturnType<typeof prepared>>,
   flagValue: FlagValue,
@@ -279,7 +278,6 @@ describe("source URL generalization feature flag", () => {
         "https://example.com/stores",
       );
     } else {
-      // With the flag off the URLs in the body are ignored, as before the generalization.
       expect(dependencies.state.dataSources[0]?.sourceUrl).toBe(
         "https://www.example-brand.test/stores",
       );

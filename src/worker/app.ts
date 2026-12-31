@@ -83,8 +83,6 @@ const tenantIdOf = (identity: {
 type SourceUrlEnvironment = {
   DATA_SOURCE_GENERALIZATION_ENABLED?: string | undefined;
 };
-// Flag OFF: a URL is accepted only when the allowed import hosts list it, and is kept as given.
-// Flag ON: any https URL that passes the internal-address check is accepted, on a listed host when the list is set.
 const normalizedSourceUrls = (
   values: unknown[],
   generalizationEnabled: boolean,
@@ -105,7 +103,6 @@ const normalizedSourceUrls = (
       return null;
     urls.push(checked.url);
   }
-  // A generalized source keeps at least one URL, so an update cannot erase them.
   if (generalizationEnabled && urls.length === 0) return null;
   return urls;
 };
@@ -691,7 +688,6 @@ export const createWorkerApp = (
     if (!source || source.tenantId !== tenantIdOf(a.identity))
       return jsonError("NOT_FOUND", "Source not found", 404);
     const input = await bodyOf(c.req.raw);
-    // With the flag off the URLs in the body are ignored, as before the generalization.
     const requestedUrls =
       generalizationEnabled && input.urls !== undefined
         ? normalizedSourceUrls(

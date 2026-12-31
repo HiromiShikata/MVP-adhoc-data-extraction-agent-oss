@@ -6,12 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// Runs the outbound fetch of a Worker in a local workerd (the open-source
-// runtime behind Workers) and checks that its connect-time network filter
-// refuses internal destinations. The source check in HttpImportPage resolves a
-// host once; the connection is made later and resolves again, so a host that
-// changes its answer in between is refused here.
-
 const workerSource = `export default {
   async fetch(request) {
     const target = new URL(request.url).searchParams.get("url") ?? "";
@@ -152,9 +146,6 @@ describe("HttpImportPage outbound connection in local workerd", () => {
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
-  // The probe worker has no network override, so its outbound fetch uses the
-  // default filter. Only the "loopback" service has an allow list, and only the
-  // control test below uses it.
   it.each([
     ["https://100.64.0.1/", "a 100.64.0.0/10 address"],
     ["https://10.0.0.1/", "a private 10.0.0.0/8 address"],

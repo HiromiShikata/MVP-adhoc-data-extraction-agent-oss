@@ -12,15 +12,8 @@ const maxRedirects = 5;
 
 type PageFetcher = (url: string) => Promise<Response>;
 
-// Flag OFF: the same fetch as before the generalization, which follows redirects itself.
 export const fetchFollowingRedirects: PageFetcher = (url) => fetch(url);
 
-// Flag ON: redirects are followed by HttpImportPage, which checks each target first.
-// The connection is not pinned to the address that was checked. The runtime
-// resolves the host again when it connects, and its outbound network filter
-// refuses an address that is private, loopback, or link-local, including
-// 100.64.0.0/10. The integration test
-// HttpImportPage.workerd.integration.test.ts runs that filter in a local workerd.
 export const fetchWithoutFollowingRedirects: PageFetcher = (url) =>
   fetch(url, { redirect: "manual" });
 

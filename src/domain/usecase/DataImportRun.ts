@@ -15,7 +15,6 @@ type ImportInput = {
   importId: string;
   executedAt: string;
   pageUrls: string[];
-  // false keeps the store-page parser of the allowed-hosts behavior; true accepts any page shape.
   generalizedParsing?: boolean;
 };
 type ImportResult =
