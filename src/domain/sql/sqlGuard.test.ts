@@ -20,6 +20,21 @@ const migrationTableNames = async () => {
 };
 
 describe("SQL guard", () => {
+  it.each([
+    {
+      name: "imported rows",
+      sql: "SELECT * FROM imported_rows",
+    },
+    {
+      name: "AI cap notices",
+      sql: "SELECT * FROM ai_cap_notices",
+    },
+  ])("accepts migration-managed table access: $name", ({ sql }) => {
+    const result = guardSelectSql(sql);
+
+    expect(result.ok, sql).toBe(true);
+  });
+
   it("accepts ordinary imported_rows SELECT queries", () => {
     const acceptedQueries = [
       "SELECT store_name FROM imported_rows WHERE tenant_scope_ok = 1",
