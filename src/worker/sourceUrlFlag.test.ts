@@ -365,3 +365,49 @@ describe("source URL registration resolves the host name while the flag is true"
     },
   );
 });
+
+describe("source URL update resolves the host name while the flag is true", () => {
+  it.each([
+    ["loopback", ["127.0.0.1"], 400],
+    ["100.64.0.0/10", ["100.64.1.1"], 400],
+    ["no address", [], 400],
+    ["a public address", ["93.184.216.34"], 200],
+  ])(
+    "answers a PATCH with status %i when the new host name resolves to %s",
+    async (_description, addresses, status) => {
+      const dependencies = await prepared();
+      const cookie = await loggedIn(dependencies);
+      const created = await requestJson(
+        appWithFlag(dependencies, undefined),
+        "/api/sources",
+        {
+          method: "POST",
+          headers: { cookie },
+          body: {
+            name: "Example Brand",
+            urls: ["https://www.example-brand.test/stores"],
+          },
+        },
+      );
+      expect(created.status).toBe(201);
+      const sourceId = dependencies.state.dataSources[0]?.id;
+      const app = createWorkerApp(
+        {
+          ...dependencies,
+          allowedImportHosts: [],
+          hostResolver: { resolve: async () => addresses },
+        },
+        { DATA_SOURCE_GENERALIZATION_ENABLED: "true" },
+      );
+
+      const response = await requestJson(app, `/api/sources/${sourceId}`, {
+        method: "PATCH",
+        headers: { cookie },
+        body: { urls: ["https://stores.example.com/b"] },
+      });
+      expect(response.status).toBe(status);
+      if (status === 400)
+        expect(await errorCodeOf(response)).toBe("INVALID_SOURCE_URL");
+    },
+  );
+});
