@@ -73,6 +73,7 @@ const migrationTableNames = new Set([
   "data_imports",
   "data_sources",
   "operator_error_records",
+  "password_reset_tokens",
   "questions",
   "role_permissions",
   "roles",
