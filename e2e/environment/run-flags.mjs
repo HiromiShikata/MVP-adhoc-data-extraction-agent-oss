@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -26,8 +26,8 @@ const fixturePort = 9443;
 const superAdminEmail = "e2e-superadmin@example.invalid";
 
 const specSwitches = {
-  on: { E2E_TWO_FACTOR: "on", E2E_TENANT_EXPORT_ENABLED: "true" },
-  off: { E2E_TWO_FACTOR: "off", E2E_TENANT_EXPORT_ENABLED: "false" },
+  on: { E2E_TENANT_EXPORT_ENABLED: "true" },
+  off: { E2E_TENANT_EXPORT_ENABLED: "false" },
 };
 
 const readFlagNames = () => {
@@ -185,6 +185,7 @@ const main = async () => {
   });
   const fixtureOrigin = `https://localhost:${fixturePort}`;
   const superAdminPassword = randomUUID();
+  const totpEncryptionKey = randomBytes(32).toString("base64");
   const children = [];
   const servers = [];
   const cleanup = () => {
@@ -286,6 +287,8 @@ const main = async () => {
         "AWS_ACCESS_KEY_ID:e2e-local-only",
         "--var",
         "AWS_SECRET_ACCESS_KEY:e2e-local-only",
+        "--var",
+        `TOTP_ENCRYPTION_KEY:${totpEncryptionKey}`,
       ];
       for (const name of stack.flagNames) args.push("--var", `${name}:true`);
       const out = openSync(stack.logFile, "w");
