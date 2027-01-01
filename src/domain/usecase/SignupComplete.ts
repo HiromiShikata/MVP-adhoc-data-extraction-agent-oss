@@ -6,7 +6,7 @@ export const completeSignup = async (
   deps: {
     signups: Pick<SignupRepository, "findById" | "markCompleted">;
     tenants: Pick<TenantRepository, "save">;
-    users: Pick<UserRepository, "save">;
+    users: Pick<UserRepository, "findByEmail" | "save">;
     clock: () => Date;
     newId: () => string;
     currentTermsVersion: string;
@@ -30,9 +30,17 @@ export const completeSignup = async (
     return { ok: false as const, reason: "terms_version_mismatch" as const };
   if (signup.completedAt)
     return { ok: false as const, reason: "already_completed" as const };
+  if (await deps.users.findByEmail(signup.email))
+    return { ok: false as const, reason: "email_already_registered" as const };
+  const termsAgreedAt = deps.clock().toISOString();
+  const claimed = await deps.signups.markCompleted(
+    input.signupId,
+    termsAgreedAt,
+  );
+  if (!claimed)
+    return { ok: false as const, reason: "already_completed" as const };
   const tenantId = deps.newId();
   const ownerUserId = deps.newId();
-  const termsAgreedAt = deps.clock().toISOString();
   await deps.tenants.save({
     id: tenantId,
     name: input.ownerName,
@@ -51,6 +59,5 @@ export const completeSignup = async (
     suspended: false,
     role: "Owner",
   });
-  await deps.signups.markCompleted(input.signupId, termsAgreedAt);
   return { ok: true as const, tenantId, ownerUserId };
 };

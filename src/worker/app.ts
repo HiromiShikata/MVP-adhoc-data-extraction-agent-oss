@@ -374,6 +374,13 @@ export const createWorkerApp = (dependencies: Dependencies) => {
   app.post("/api/signup", async (c) => {
     if (!dependencies.billingEnabled)
       return jsonError("NOT_FOUND", "Not found", 404);
+    if (dependencies.entryRateLimit) {
+      const result = await dependencies.entryRateLimit.ip.limit({
+        key: `ip:${clientIpOf(c.req.raw)}`,
+      });
+      if (!result.success) return rateLimitResponse();
+    } else if (dependencies.allowUnlimitedEntryForLocalDevelopment !== true)
+      return entryRateLimitUnavailableResponse();
     if (!dependencies.signupMailer)
       return jsonError(
         "SIGNUP_MAILER_NOT_CONFIGURED",

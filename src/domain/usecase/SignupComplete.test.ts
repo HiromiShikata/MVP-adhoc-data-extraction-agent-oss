@@ -27,6 +27,22 @@ describe("completeSignup", () => {
       expected: "terms_version_mismatch",
     },
     {
+      name: "email already registered",
+      verifiedAt: "2026-01-03T11:00:00.000Z",
+      existingEmailUser: true,
+      termsAgreed: true,
+      termsVersion: "v1",
+      expected: "email_already_registered",
+    },
+    {
+      name: "claimed by a concurrent request",
+      verifiedAt: "2026-01-03T11:00:00.000Z",
+      claimLost: true,
+      termsAgreed: true,
+      termsVersion: "v1",
+      expected: "already_completed",
+    },
+    {
       name: "already completed",
       verifiedAt: "2026-01-03T11:00:00.000Z",
       completedAt: "2026-01-03T11:30:00.000Z",
@@ -47,10 +63,14 @@ describe("completeSignup", () => {
       {
         signups: {
           findById: async () => signup,
-          markCompleted: async () => undefined,
+          markCompleted: async () => !testCase.claimLost,
         },
         tenants: { save: async (record: unknown) => tenants.push(record) },
-        users: { save: async (record: unknown) => users.push(record) },
+        users: {
+          findByEmail: async () =>
+            testCase.existingEmailUser ? { id: "existing-user" } : null,
+          save: async (record: unknown) => users.push(record),
+        },
         clock,
         newId: (() => {
           let next = 0;
@@ -85,12 +105,16 @@ describe("completeSignup", () => {
       {
         signups: {
           findById: async () => signup,
-          markCompleted: async (id: string) => completed.push(id),
+          markCompleted: async (id: string) => {
+            completed.push(id);
+            return true;
+          },
         },
         tenants: {
           save: async (record: Record<string, unknown>) => tenants.push(record),
         },
         users: {
+          findByEmail: async () => null,
           save: async (record: Record<string, unknown>) => users.push(record),
         },
         clock,

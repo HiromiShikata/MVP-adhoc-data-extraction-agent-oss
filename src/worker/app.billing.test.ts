@@ -175,7 +175,9 @@ const signupDependencies = async () => {
     },
     async markCompleted(id: string, completedAt: string) {
       const record = records.find((item) => item.id === id);
-      if (record) record.completedAt = completedAt;
+      if (!record || record.completedAt) return false;
+      record.completedAt = completedAt;
+      return true;
     },
   };
   const mailer = {
@@ -762,5 +764,51 @@ describe("billing worker routes", () => {
     expect(second.status).toBe(200);
     expect(await second.json()).toEqual({ ok: true, outcome: "duplicate" });
     expect(duplicatePayment.cancelledSubscriptionIds).toEqual(["sub-second"]);
+  });
+});
+
+describe("signup entry guards", () => {
+  it("answers 429 to a signup the IP limiter rejects, before sending mail", async () => {
+    const dependencies = await signupDependencies();
+    const denied = { limit: async () => ({ success: false }) };
+    Object.assign(dependencies, {
+      entryRateLimit: { ip: denied, ipAndEmail: denied },
+    });
+    const response = await requestJson(appFor(dependencies), "/api/signup", {
+      method: "POST",
+      body: { email: "owner@example.com" },
+    });
+
+    expect(response.status).toBe(429);
+    expect(dependencies.signups.records).toHaveLength(0);
+  });
+
+  it("rejects completion with 409 when the email already belongs to a user, creating no tenant", async () => {
+    const dependencies = await signupDependencies();
+    dependencies.signups.records.push({
+      id: "signup-existing-email",
+      email: owner.email,
+      tokenHash: "token-existing-email",
+      expiresAt: "2026-01-04T00:00:00.000Z",
+      verifiedAt: "2026-01-01T00:00:00.000Z",
+      completedAt: null,
+    });
+    const tenantCountBefore = (await dependencies.tenants.list()).length;
+    const response = await requestJson(
+      appFor(dependencies),
+      "/api/signup/complete",
+      {
+        method: "POST",
+        body: {
+          signupId: "signup-existing-email",
+          ownerName: "Owner",
+          termsVersion: "v1",
+          termsAgreed: true,
+        },
+      },
+    );
+
+    expect(response.status).toBe(409);
+    expect((await dependencies.tenants.list()).length).toBe(tenantCountBefore);
   });
 });

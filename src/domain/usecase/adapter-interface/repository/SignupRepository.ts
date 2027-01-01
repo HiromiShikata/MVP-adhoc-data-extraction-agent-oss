@@ -12,5 +12,5 @@ export interface SignupRepository {
   findByTokenHash(tokenHash: string): Promise<SignupRecord | null>;
   markVerified(id: string, verifiedAt: string): Promise<void>;
   findById(id: string): Promise<SignupRecord | null>;
-  markCompleted(id: string, completedAt: string): Promise<void>;
+  markCompleted(id: string, completedAt: string): Promise<boolean>;
 }
