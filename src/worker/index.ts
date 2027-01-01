@@ -71,6 +71,10 @@ export const dependencies = (environment: Environment) => ({
         input as Record<string, unknown>,
       ) as Promise<unknown>,
   }),
+  hostResolver:
+    environment.DATA_SOURCE_GENERALIZATION_ENABLED === "true"
+      ? new DohHostResolver()
+      : undefined,
   importPage: new HttpImportPage(
     undefined,
     new R2FileStorage(environment.FILES),

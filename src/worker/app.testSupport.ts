@@ -579,6 +579,7 @@ export const createInMemoryDependencies = () => {
     allowedImportHosts: ["www.example-brand.test"],
     model,
     modelCalls,
+    hostResolver: { resolve: async () => ["93.184.216.34"] },
     importPage,
     sqlExecutor,
     clock: { now: () => "2026-01-01T00:00:00.000Z" },

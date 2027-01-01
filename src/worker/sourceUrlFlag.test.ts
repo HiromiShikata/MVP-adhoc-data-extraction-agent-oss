@@ -332,3 +332,36 @@ describe("source URL generalization feature flag", () => {
     }
   });
 });
+
+describe("source URL registration resolves the host name while the flag is true", () => {
+  it.each([
+    ["loopback", ["127.0.0.1"], 400],
+    ["100.64.0.0/10", ["100.64.1.1"], 400],
+    ["a private address among public ones", ["93.184.216.34", "10.0.0.7"], 400],
+    ["no address", [], 400],
+    ["a public address", ["93.184.216.34"], 201],
+  ])(
+    "answers %s with status %i when the host name resolves to it",
+    async (_description, addresses, status) => {
+      const dependencies = await prepared();
+      const cookie = await loggedIn(dependencies);
+      const app = createWorkerApp(
+        {
+          ...dependencies,
+          allowedImportHosts: [],
+          hostResolver: { resolve: async () => addresses },
+        },
+        { DATA_SOURCE_GENERALIZATION_ENABLED: "true" },
+      );
+
+      const response = await requestJson(app, "/api/sources", {
+        method: "POST",
+        headers: { cookie },
+        body: { name: "Resolved", urls: ["https://stores.example.com/a"] },
+      });
+      expect(response.status).toBe(status);
+      if (status === 400)
+        expect(await errorCodeOf(response)).toBe("INVALID_SOURCE_URL");
+    },
+  );
+});

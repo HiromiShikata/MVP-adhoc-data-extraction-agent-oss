@@ -11,8 +11,11 @@ import {
   permissionItems,
 } from "../domain/permission/permissionItems";
 import { sessionTokenHash } from "../domain/session/sessionTokenHash";
+import { isIpAddress } from "../domain/source/internalIpAddress";
+import { checkResolvedAddresses } from "../domain/source/resolvedAddressCheck";
 import { checkSourceUrl } from "../domain/source/SourceUrl";
 import { acceptAccountInvitation } from "../domain/usecase/AccountInvitationAccept";
+import type { HostResolverPort } from "../domain/usecase/adapter-interface/network/HostResolverPort";
 import { runDataImport } from "../domain/usecase/DataImportRun";
 import { askQuestion } from "../domain/usecase/QuestionAsk";
 import { resolveSpotSupportRequest } from "../domain/usecase/SpotSupportRequestResolve";
@@ -104,6 +107,21 @@ const normalizedSourceUrls = (
   }
   if (generalizationEnabled && urls.length === 0) return null;
   return urls;
+};
+const hostResolvesToInternalAddress = async (
+  resolver: HostResolverPort | undefined,
+  urls: string[],
+): Promise<boolean> => {
+  if (!resolver)
+    throw new Error(
+      "host resolver is required when source URL generalization is enabled",
+    );
+  for (const url of urls) {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
+    const addresses = isIpAddress(host) ? [host] : await resolver.resolve(host);
+    if (!checkResolvedAddresses(addresses).ok) return true;
+  }
+  return false;
 };
 const questionsForSupport = (
   questions: { id: string; text: string }[],
@@ -569,6 +587,11 @@ export const createWorkerApp = (
     );
     if (!urls)
       return jsonError("INVALID_SOURCE_URL", "Source URL is not accepted", 400);
+    if (
+      generalizationEnabled &&
+      (await hostResolvesToInternalAddress(dependencies.hostResolver, urls))
+    )
+      return jsonError("INVALID_SOURCE_URL", "Source URL is not accepted", 400);
     const source = {
       id: dependencies.ids.next(),
       tenantId: tenantIdOf(a.identity),
@@ -699,6 +722,15 @@ export const createWorkerApp = (
       generalizationEnabled &&
       input.urls !== undefined &&
       requestedUrls === null
+    )
+      return jsonError("INVALID_SOURCE_URL", "Source URL is not accepted", 400);
+    if (
+      generalizationEnabled &&
+      requestedUrls !== null &&
+      (await hostResolvesToInternalAddress(
+        dependencies.hostResolver,
+        requestedUrls,
+      ))
     )
       return jsonError("INVALID_SOURCE_URL", "Source URL is not accepted", 400);
     const updated = {
