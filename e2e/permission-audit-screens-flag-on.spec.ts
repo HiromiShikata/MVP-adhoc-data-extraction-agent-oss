@@ -9,9 +9,6 @@ import {
   toDateTimeLocalValue,
 } from "./fixtures/permissionAuditScreens";
 
-// Runs against a build made with VITE_PERMISSION_AUDIT_SCREENS_ENABLED=true.
-// Each login cycle adds two audit records, so the unfiltered audit log holds
-// more than one page (50 records) for the paging step.
 const loginCycleCount = 26;
 const oneDayMilliseconds = 24 * 60 * 60 * 1000;
 

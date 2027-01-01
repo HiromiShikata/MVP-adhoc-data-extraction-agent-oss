@@ -7,8 +7,6 @@ import {
   registerDataSource,
 } from "./fixtures/permissionAuditScreens";
 
-// Runs against a build made with VITE_PERMISSION_AUDIT_SCREENS_ENABLED unset.
-// The audit log menu entry and the data source scope select must not appear.
 test("Owner role golden path with the flag off hides the audit log and scope UI", async ({
   page,
 }, testInfo) => {

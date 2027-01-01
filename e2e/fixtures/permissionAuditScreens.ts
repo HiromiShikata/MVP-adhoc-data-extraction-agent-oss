@@ -26,9 +26,6 @@ export const readE2eEnvironment = (): E2eEnvironment => {
   };
 };
 
-// Waits for an API response whose URL matches the pattern. Transitions wait on
-// the response they depend on, then assert the rendered result within the
-// 3 second expect budget.
 export const apiResponse = (page: Page, method: string, urlPattern: RegExp) =>
   page.waitForResponse(
     (response) =>
@@ -47,8 +44,6 @@ const signIn = async (page: Page, email: string, password: string) => {
   await loginResponse;
 };
 
-// Creates a tenant and an Owner through the SuperAdmin UI, accepts the
-// invitation, and leaves the browser signed in as that Owner on /requests.
 export const createTenantOwner = async (
   page: Page,
   env: E2eEnvironment,
@@ -107,9 +102,6 @@ export const createTenantOwner = async (
   return owner;
 };
 
-// Sidebar links carry a bullet glyph in their accessible name, so they are
-// matched by their visible label, and the link must be visible within the
-// 3 second expect budget before it is clicked.
 export const openSidebarLink = async (page: Page, label: string) => {
   const link = page.getByRole("link", { name: label });
   await expect(link).toBeVisible();
@@ -140,8 +132,6 @@ export const registerDataSource = async (
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 };
 
-// Signs out through the header button and signs in again as the same Owner.
-// Each cycle writes one auth.logout and one auth.login.success audit record.
 export const signOutAndSignInAgain = async (
   page: Page,
   owner: OwnerAccount,
