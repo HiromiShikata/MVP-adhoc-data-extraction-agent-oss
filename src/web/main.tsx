@@ -27,7 +27,7 @@ type Me = {
   permissions: { code: string }[];
   tenantExportEnabled: boolean;
 };
-const Private = ({ children }: { children: React.ReactNode }) => {
+const Private = ({ children }: { children: (me: Me) => React.ReactNode }) => {
   const [me, setMe] = useState<Me | null>(null);
   const [ready, setReady] = useState(false);
   const loadMe = useCallback(() => {
@@ -43,7 +43,7 @@ const Private = ({ children }: { children: React.ReactNode }) => {
   }, [loadMe]);
   if (!ready) return <div className="center">読み込み中…</div>;
   if (!me) return <Navigate to="/login" replace />;
-  return <Layout me={me}>{children}</Layout>;
+  return <Layout me={me}>{children(me)}</Layout>;
 };
 const PermissionRoute = ({
   permission,
@@ -72,18 +72,6 @@ const SuperAdminRoute = ({ children }: { children: React.ReactNode }) => {
   if (!me) return <div className="center">読み込み中…</div>;
   return me.isSuperAdmin ? children : <Navigate to="/forbidden" replace />;
 };
-const TenantExportRoute = () => {
-  const [me, setMe] = useState<Me | null>(null);
-  useEffect(() => {
-    api<{ user: Me }>("/auth/me").then((response) => setMe(response.user));
-  }, []);
-  if (!me) return <div className="center">読み込み中…</div>;
-  return me.tenantExportEnabled === true ? (
-    <TenantExportPage />
-  ) : (
-    <Navigate to="/requests" replace />
-  );
-};
 const App = () => (
   <BrowserRouter>
     <Routes>
@@ -93,108 +81,112 @@ const App = () => (
         path="*"
         element={
           <Private>
-            <Routes>
-              <Route path="/requests" element={<RequestsPage />} />
-              <Route path="/requests/new" element={<NewRequestPage />} />
-              <Route
-                path="/requests/:requestId"
-                element={<RequestDetailPage />}
-              />
-              <Route
-                path="/spot-support"
-                element={
-                  <PermissionRoute permission="spot-support.handle">
-                    <SpotSupportPage />
-                  </PermissionRoute>
-                }
-              />
-              <Route
-                path="/sources"
-                element={
-                  <PermissionRoute permission="data-sources.manage">
-                    <SourcesPage />
-                  </PermissionRoute>
-                }
-              />
-              <Route
-                path="/sources/:sourceId"
-                element={
-                  <PermissionRoute permission="data-sources.manage">
-                    <SourceDetailPage />
-                  </PermissionRoute>
-                }
-              />
-              <Route
-                path="/rules"
-                element={
-                  <PermissionRoute permission="rules-and-terms.manage">
-                    <RulesPage />
-                  </PermissionRoute>
-                }
-              />
-              <Route
-                path="/admin/tenants"
-                element={
-                  <SuperAdminRoute>
-                    <AdminTenantsPage />
-                  </SuperAdminRoute>
-                }
-              />
-              <Route
-                path="/admin/tenants/:tenantId"
-                element={
-                  <SuperAdminRoute>
-                    <TenantDetailPage />
-                  </SuperAdminRoute>
-                }
-              />
-              <Route path="/forbidden" element={<ForbiddenPage />} />
-              <Route
-                path="/settings/users"
-                element={
-                  <PermissionRoute permission="users.manage">
-                    <SettingsPage kind="users" />
-                  </PermissionRoute>
-                }
-              />
-              <Route
-                path="/settings/invitations"
-                element={
-                  <PermissionRoute permission="invitations.issue">
-                    <SettingsPage kind="invitations" />
-                  </PermissionRoute>
-                }
-              />
-              <Route
-                path="/settings/roles"
-                element={
-                  <PermissionRoute permission="roles.manage">
-                    <SettingsPage kind="roles" />
-                  </PermissionRoute>
-                }
-              />
-              <Route
-                path="/settings/roles/new"
-                element={
-                  <PermissionRoute permission="roles.manage">
-                    <SettingsPage kind="new-role" />
-                  </PermissionRoute>
-                }
-              />
-              <Route
-                path="/settings/tenant"
-                element={
-                  <PermissionRoute permission="tenant-settings.manage">
-                    <SettingsPage kind="tenant" />
-                  </PermissionRoute>
-                }
-              />
-              <Route
-                path="/settings/tenant/exports"
-                element={<TenantExportRoute />}
-              />
-              <Route path="*" element={<Navigate to="/requests" replace />} />
-            </Routes>
+            {(me) => (
+              <Routes>
+                <Route path="/requests" element={<RequestsPage />} />
+                <Route path="/requests/new" element={<NewRequestPage />} />
+                <Route
+                  path="/requests/:requestId"
+                  element={<RequestDetailPage />}
+                />
+                <Route
+                  path="/spot-support"
+                  element={
+                    <PermissionRoute permission="spot-support.handle">
+                      <SpotSupportPage />
+                    </PermissionRoute>
+                  }
+                />
+                <Route
+                  path="/sources"
+                  element={
+                    <PermissionRoute permission="data-sources.manage">
+                      <SourcesPage />
+                    </PermissionRoute>
+                  }
+                />
+                <Route
+                  path="/sources/:sourceId"
+                  element={
+                    <PermissionRoute permission="data-sources.manage">
+                      <SourceDetailPage />
+                    </PermissionRoute>
+                  }
+                />
+                <Route
+                  path="/rules"
+                  element={
+                    <PermissionRoute permission="rules-and-terms.manage">
+                      <RulesPage />
+                    </PermissionRoute>
+                  }
+                />
+                <Route
+                  path="/admin/tenants"
+                  element={
+                    <SuperAdminRoute>
+                      <AdminTenantsPage />
+                    </SuperAdminRoute>
+                  }
+                />
+                <Route
+                  path="/admin/tenants/:tenantId"
+                  element={
+                    <SuperAdminRoute>
+                      <TenantDetailPage />
+                    </SuperAdminRoute>
+                  }
+                />
+                <Route path="/forbidden" element={<ForbiddenPage />} />
+                <Route
+                  path="/settings/users"
+                  element={
+                    <PermissionRoute permission="users.manage">
+                      <SettingsPage kind="users" />
+                    </PermissionRoute>
+                  }
+                />
+                <Route
+                  path="/settings/invitations"
+                  element={
+                    <PermissionRoute permission="invitations.issue">
+                      <SettingsPage kind="invitations" />
+                    </PermissionRoute>
+                  }
+                />
+                <Route
+                  path="/settings/roles"
+                  element={
+                    <PermissionRoute permission="roles.manage">
+                      <SettingsPage kind="roles" />
+                    </PermissionRoute>
+                  }
+                />
+                <Route
+                  path="/settings/roles/new"
+                  element={
+                    <PermissionRoute permission="roles.manage">
+                      <SettingsPage kind="new-role" />
+                    </PermissionRoute>
+                  }
+                />
+                <Route
+                  path="/settings/tenant"
+                  element={
+                    <PermissionRoute permission="tenant-settings.manage">
+                      <SettingsPage kind="tenant" />
+                    </PermissionRoute>
+                  }
+                />
+                {me.tenantExportEnabled === true && (
+                  <Route
+                    path="/settings/tenant/exports"
+                    element={<TenantExportPage />}
+                  />
+                )}
+                <Route path="*" element={<Navigate to="/requests" replace />} />
+              </Routes>
+            )}
           </Private>
         }
       />
