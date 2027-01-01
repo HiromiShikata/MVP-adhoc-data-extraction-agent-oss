@@ -17,7 +17,7 @@ const gateway = () => {
   return new StripePaymentGateway(
     {
       apiBaseUrl: stripeMockUrl,
-      secretKey: "stripe-mock-placeholder-key",
+      secretKey: "sk_test_mock",
       priceId: "price_integration",
       taxRateId: "txr_integration",
       webhookSecret,

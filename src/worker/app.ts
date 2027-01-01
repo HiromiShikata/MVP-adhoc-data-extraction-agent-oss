@@ -473,8 +473,6 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         "MONTHLY_AI_COST_LIMIT_USD is not configured",
         500,
       );
-    // The price is read from the Stripe price that Checkout charges, so the
-    // amount shown on the confirmation screen is the amount billed.
     let price: number;
     try {
       price = await dependencies.payment.retrievePriceAmountJpyIncludingTax();

@@ -97,8 +97,6 @@ export class StripePaymentGateway implements PaymentGateway {
         `Stripe request failed with status ${response.status}`,
       );
   }
-  // The price that Checkout charges. Its unit_amount is the tax-inclusive
-  // amount in JPY, which is a zero-decimal currency.
   async retrievePriceAmountJpyIncludingTax() {
     const response = await this.fetcher(
       `${this.config.apiBaseUrl}/v1/prices/${encodeURIComponent(this.config.priceId)}`,

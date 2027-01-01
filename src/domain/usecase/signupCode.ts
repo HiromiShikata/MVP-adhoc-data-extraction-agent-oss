@@ -6,7 +6,6 @@ export const sha256Hex = async (value: string) =>
     (byte) => byte.toString(16).padStart(2, "0"),
   ).join("");
 
-// A uniformly random six-digit code, zero-padded.
 export const newSixDigitCode = (): string => {
   const limit = 1000000;
   const bytes = new Uint32Array(1);
