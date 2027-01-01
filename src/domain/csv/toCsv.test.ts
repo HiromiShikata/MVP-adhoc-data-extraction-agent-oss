@@ -25,4 +25,38 @@ describe("CSV serialization", () => {
       expect(toCsv(testCase.columns, testCase.rows)).toBe(testCase.expected);
     }
   });
+
+  it("leaves formula-like values unchanged regardless of an option", () => {
+    const cases = [
+      { value: "-5", expected: "-5" },
+      { value: "+SUM(A1:A2)", expected: "+SUM(A1:A2)" },
+      {
+        value: '=HYPERLINK("https://x")',
+        expected: '"=HYPERLINK(""https://x"")"',
+      },
+      { value: "@user", expected: "@user" },
+      { value: "\t=SUM(A1:A2)", expected: "\t=SUM(A1:A2)" },
+      { value: "\r=SUM(A1:A2)", expected: '"\r=SUM(A1:A2)"' },
+    ];
+
+    for (const testCase of cases) {
+      const toCsvWithOption = toCsv as unknown as (
+        columns: readonly string[],
+        rows: readonly Record<string, unknown>[],
+        option: unknown,
+      ) => string;
+      expect(toCsv(["value"], [testCase])).toBe(
+        `value\r\n${testCase.expected}\r\n`,
+      );
+      expect(
+        toCsvWithOption(["value"], [testCase], { neutralizeFormulas: true }),
+      ).toBe(`value\r\n${testCase.expected}\r\n`);
+    }
+  });
+
+  it("leaves formula-like cells unchanged without formula neutralization", () => {
+    expect(toCsv(["value"], [{ value: '=HYPERLINK("https://x")' }])).toBe(
+      'value\r\n"=HYPERLINK(""https://x"")"\r\n',
+    );
+  });
 });

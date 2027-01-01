@@ -2,3 +2,4 @@
 # Each name is also passed to the web build as VITE_<name>=true.
 # Settings not listed here stay at their default (OFF) in both stacks.
 # A feature pull request adds its setting name below.
+DATA_SOURCE_GENERALIZATION_ENABLED

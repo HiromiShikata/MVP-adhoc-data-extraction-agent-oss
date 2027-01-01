@@ -3,7 +3,10 @@ export type StorePage = {
   fields: Record<string, string>;
 };
 
-export const parseStorePage = (html: string, pageUrl: string): StorePage => {
+export const parseExerciseGymRow = (
+  html: string,
+  pageUrl: string,
+): StorePage | null => {
   const records = [
     ...html.matchAll(
       /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
@@ -20,7 +23,7 @@ export const parseStorePage = (html: string, pageUrl: string): StorePage => {
       }
     })
     .find((value) => value?.["@type"] === "ExerciseGym");
-  if (!record) throw new Error("ExerciseGym JSON-LD is missing");
+  if (!record) return null;
   const address = (record.address ?? {}) as Record<string, unknown>;
   const path = new URL(pageUrl).pathname.replace(/\/$/, "");
   const rowKey = path.split("/").at(-1) ?? "";
@@ -41,4 +44,10 @@ export const parseStorePage = (html: string, pageUrl: string): StorePage => {
     rowKey,
     fields,
   };
+};
+
+export const parseStorePage = (html: string, pageUrl: string): StorePage => {
+  const row = parseExerciseGymRow(html, pageUrl);
+  if (!row) throw new Error("ExerciseGym JSON-LD is missing");
+  return row;
 };

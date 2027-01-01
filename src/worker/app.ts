@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { toCsv } from "../domain/csv/toCsv";
-import { isAllowedImportUrl } from "../domain/import/allowedImportHosts";
+import {
+  isAllowedImportUrl,
+  isImportHostAllowed,
+} from "../domain/import/allowedImportHosts";
 import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
 import { notifyOperatorImmediately } from "../domain/operatorNotice/notifyOperator";
 import {
@@ -8,7 +11,11 @@ import {
   permissionItems,
 } from "../domain/permission/permissionItems";
 import { sessionTokenHash } from "../domain/session/sessionTokenHash";
+import { isIpAddress } from "../domain/source/internalIpAddress";
+import { checkResolvedAddresses } from "../domain/source/resolvedAddressCheck";
+import { checkSourceUrl } from "../domain/source/SourceUrl";
 import { acceptAccountInvitation } from "../domain/usecase/AccountInvitationAccept";
+import type { HostResolverPort } from "../domain/usecase/adapter-interface/network/HostResolverPort";
 import { runDataImport } from "../domain/usecase/DataImportRun";
 import { askQuestion } from "../domain/usecase/QuestionAsk";
 import { resolveSpotSupportRequest } from "../domain/usecase/SpotSupportRequestResolve";
@@ -75,6 +82,47 @@ const tenantIdOf = (identity: {
     );
   return identity.user.tenantId;
 };
+type SourceUrlEnvironment = {
+  DATA_SOURCE_GENERALIZATION_ENABLED?: string | undefined;
+};
+const normalizedSourceUrls = (
+  values: unknown[],
+  generalizationEnabled: boolean,
+  allowedHosts: readonly string[],
+): string[] | null => {
+  const urls: string[] = [];
+  for (const value of values) {
+    if (!generalizationEnabled) {
+      if (typeof value !== "string" || !isAllowedImportUrl(value, allowedHosts))
+        return null;
+      urls.push(value);
+      continue;
+    }
+    if (typeof value !== "string") return null;
+    const checked = checkSourceUrl(value);
+    if (!checked.ok) return null;
+    if (!isImportHostAllowed(new URL(checked.url).hostname, allowedHosts))
+      return null;
+    urls.push(checked.url);
+  }
+  if (generalizationEnabled && urls.length === 0) return null;
+  return urls;
+};
+const hostResolvesToInternalAddress = async (
+  resolver: HostResolverPort | undefined,
+  urls: string[],
+): Promise<boolean> => {
+  if (!resolver)
+    throw new Error(
+      "host resolver is required when source URL generalization is enabled",
+    );
+  for (const url of urls) {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
+    const addresses = isIpAddress(host) ? [host] : await resolver.resolve(host);
+    if (!checkResolvedAddresses(addresses).ok) return true;
+  }
+  return false;
+};
 const questionsForSupport = (
   questions: { id: string; text: string }[],
   questionId: string,
@@ -129,7 +177,12 @@ const changedFields = (
   return changes;
 };
 
-export const createWorkerApp = (dependencies: Dependencies) => {
+export const createWorkerApp = (
+  dependencies: Dependencies,
+  environment: SourceUrlEnvironment = {},
+) => {
+  const generalizationEnabled =
+    environment.DATA_SOURCE_GENERALIZATION_ENABLED === "true";
   const app = new Hono();
   app.use("*", async (c, next) => {
     await next();
@@ -527,23 +580,23 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     const a = await auth(c.req.raw, "data-sources.manage");
     if (a.response) return a.response;
     const input = await bodyOf(c.req.raw);
-    const urls = Array.isArray(input.urls) ? input.urls : [];
+    const urls = normalizedSourceUrls(
+      Array.isArray(input.urls) ? input.urls : [],
+      generalizationEnabled,
+      dependencies.allowedImportHosts,
+    );
+    if (!urls)
+      return jsonError("INVALID_SOURCE_URL", "Source URL is not accepted", 400);
     if (
-      urls.some(
-        (url: unknown) =>
-          !isAllowedImportUrl(url, dependencies.allowedImportHosts),
-      )
+      generalizationEnabled &&
+      (await hostResolvesToInternalAddress(dependencies.hostResolver, urls))
     )
-      return jsonError(
-        "INVALID_SOURCE_URL",
-        "Only URLs on the allowed import hosts are accepted",
-        400,
-      );
+      return jsonError("INVALID_SOURCE_URL", "Source URL is not accepted", 400);
     const source = {
       id: dependencies.ids.next(),
       tenantId: tenantIdOf(a.identity),
       name: String(input.name ?? ""),
-      sourceUrl: String(urls[0] ?? ""),
+      sourceUrl: urls[0] ?? "",
       urls,
       stopped: false,
     };
@@ -600,10 +653,18 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       return jsonError("NOT_FOUND", "Source not found", 404);
     const input = await bodyOf(c.req.raw);
     const urls = Array.isArray(input.urls)
-      ? input.urls.filter((url: unknown) =>
-          isAllowedImportUrl(url, dependencies.allowedImportHosts),
-        )
+      ? generalizationEnabled
+        ? normalizedSourceUrls(
+            input.urls,
+            true,
+            dependencies.allowedImportHosts,
+          )
+        : input.urls.filter((value: unknown) =>
+            isAllowedImportUrl(value, dependencies.allowedImportHosts),
+          )
       : (source.urls ?? [source.sourceUrl]);
+    if (urls === null)
+      return jsonError("INVALID_SOURCE_URL", "Source URL is not accepted", 400);
     const importId = dependencies.ids.next();
     const result = await runDataImport(
       {
@@ -618,6 +679,7 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         importId,
         executedAt: now(),
         pageUrls: urls,
+        generalizedParsing: generalizationEnabled,
       },
     );
     if (!result.ok)
@@ -648,17 +710,48 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     if (!source || source.tenantId !== tenantIdOf(a.identity))
       return jsonError("NOT_FOUND", "Source not found", 404);
     const input = await bodyOf(c.req.raw);
-    const updated = { ...source, stopped: Boolean(input.disabled) };
+    const requestedUrls =
+      generalizationEnabled && input.urls !== undefined
+        ? normalizedSourceUrls(
+            Array.isArray(input.urls) ? input.urls : [],
+            true,
+            dependencies.allowedImportHosts,
+          )
+        : null;
+    if (
+      generalizationEnabled &&
+      input.urls !== undefined &&
+      requestedUrls === null
+    )
+      return jsonError("INVALID_SOURCE_URL", "Source URL is not accepted", 400);
+    if (
+      generalizationEnabled &&
+      requestedUrls !== null &&
+      (await hostResolvesToInternalAddress(
+        dependencies.hostResolver,
+        requestedUrls,
+      ))
+    )
+      return jsonError("INVALID_SOURCE_URL", "Source URL is not accepted", 400);
+    const updated = {
+      ...source,
+      stopped: Boolean(input.disabled),
+      ...(requestedUrls
+        ? { sourceUrl: requestedUrls[0] ?? "", urls: requestedUrls }
+        : {}),
+    };
+    const before = { ...source };
+    const changes = changedFields(before, updated, [
+      "stopped",
+      "sourceUrl",
+      "urls",
+    ]);
     await dependencies.dataSources.save(updated);
     await dependencies.auditLogs.save({
       tenantId: updated.tenantId,
       userId: a.identity.user.id,
       action: "source.update",
-      detail: auditDetail(
-        "data_source",
-        updated.id,
-        changedFields(source, updated, ["stopped"]),
-      ),
+      detail: auditDetail("data_source", updated.id, changes),
       occurredAt: now(),
     });
     return c.json({ source: updated });

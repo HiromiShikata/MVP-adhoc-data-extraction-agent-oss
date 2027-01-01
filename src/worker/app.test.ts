@@ -363,7 +363,7 @@ describe("worker HTTP API acceptance", () => {
     expect(response.status).toBe(403);
   });
 
-  it("returns 400 for a source URL outside the Example Brand origin", async () => {
+  it("returns 400 for a source URL outside the allowed import hosts", async () => {
     const dependencies = await prepared();
     const cookie = await loggedIn(dependencies);
     const response = await requestJson(
@@ -376,6 +376,137 @@ describe("worker HTTP API acceptance", () => {
       },
     );
     expect(response.status).toBe(400);
+  });
+
+  it("returns 201 and stores the normalized URL for any public https host", async () => {
+    const publicUrls = [
+      "https://www.example.com/a",
+      "https://example.org/stores/tokyo",
+      "https://www.example-brand.test/store-a/",
+    ];
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const generic = { ...dependencies, allowedImportHosts: [] };
+    for (const url of publicUrls) {
+      const response = await requestJson(
+        createWorkerApp(generic, {
+          DATA_SOURCE_GENERALIZATION_ENABLED: "true",
+        }),
+        "/api/sources",
+        {
+          method: "POST",
+          headers: { cookie },
+          body: { name: "Public", urls: [url] },
+        },
+      );
+      expect(response.status).toBe(201);
+      const body = (await response.json()) as {
+        source: { sourceUrl: string; urls: string[] };
+      };
+      expect(body.source.sourceUrl).toBe(url);
+      expect(body.source.urls).toEqual([url]);
+    }
+    expect(
+      dependencies.state.dataSources.map((source) => source.sourceUrl),
+    ).toEqual(publicUrls);
+  });
+
+  it("returns 400 INVALID_SOURCE_URL for non-https, credentialed, internal and non-URL source URLs and stores nothing", async () => {
+    const rejectedUrls = [
+      "http://www.example.com/a",
+      "ftp://www.example.com/a",
+      "file:///etc/passwd",
+      "https://user:secret@www.example.com/a",
+      "https://localhost/",
+      "https://api.localhost/",
+      "https://127.0.0.1/",
+      "https://0.0.0.0/",
+      "https://10.0.0.1/",
+      "https://172.16.0.1/",
+      "https://192.168.0.1/",
+      "https://169.254.169.254/latest/meta-data/",
+      "https://[::1]/",
+      "https://[::]/",
+      "https://[fc00::1]/",
+      "https://[fe80::1]/",
+      "https://[::ffff:127.0.0.1]/",
+      "https://[::ffff:10.0.0.1]/",
+      "not a url",
+    ];
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    for (const url of rejectedUrls) {
+      const response = await requestJson(
+        createWorkerApp(dependencies),
+        "/api/sources",
+        {
+          method: "POST",
+          headers: { cookie },
+          body: { name: "Rejected", urls: [url] },
+        },
+      );
+      expect(response.status, url).toBe(400);
+      const body = (await response.json()) as { error: { code: string } };
+      expect(body.error.code, url).toBe("INVALID_SOURCE_URL");
+    }
+    expect(dependencies.state.dataSources).toEqual([]);
+  });
+
+  it("stores a generic source without sourceKind or fileKey keys when the body carries source_kind and file_key", async () => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const response = await requestJson(
+      createWorkerApp(
+        { ...dependencies, allowedImportHosts: [] },
+        {
+          DATA_SOURCE_GENERALIZATION_ENABLED: "true",
+        },
+      ),
+      "/api/sources",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: {
+          name: "Generic",
+          urls: ["https://www.example.com/a"],
+          source_kind: "csv",
+          file_key: "uploads/stores.csv",
+          sourceKind: "csv",
+          fileKey: "uploads/stores.csv",
+        },
+      },
+    );
+    expect(response.status).toBe(201);
+    expect(dependencies.state.dataSources).toHaveLength(1);
+    const [stored] = dependencies.state.dataSources;
+    expect(stored).toBeDefined();
+    const keys = Object.keys(stored ?? {});
+    for (const forbidden of [
+      "sourceKind",
+      "fileKey",
+      "source_kind",
+      "file_key",
+    ]) {
+      expect(keys).not.toContain(forbidden);
+    }
+  });
+
+  it("does not create a CSV source from a text/csv request body", async () => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const response = await createWorkerApp(dependencies).request(
+      new Request("https://test.invalid/api/sources", {
+        method: "POST",
+        headers: { cookie, "content-type": "text/csv" },
+        body: "name,url\nStore A,https://www.example.com/a\n",
+      }),
+    );
+    expect(response.status).not.toBe(500);
+    for (const stored of dependencies.state.dataSources) {
+      const keys = Object.keys(stored);
+      expect(keys).not.toContain("sourceKind");
+      expect(keys).not.toContain("fileKey");
+    }
   });
 
   it("imports rows from a real store-page-shaped fixture", async () => {
@@ -910,5 +1041,61 @@ describe("worker HTTP API acceptance", () => {
       { headers: { cookie } },
     );
     expect(response.status).toBe(200);
+  });
+});
+
+const sourceUrlFixture = "https://www.example.com/a";
+const rejectedSourceUrls = [
+  "http://www.example.com/a",
+  "ftp://www.example.com/a",
+  "file:///etc/passwd",
+  "https://user:secret@www.example.com/a",
+  "https://localhost/",
+  "https://api.localhost/",
+  "https://127.0.0.1/",
+  "https://0.0.0.0/",
+  "https://10.0.0.1/",
+  "https://172.16.0.1/",
+  "https://192.168.0.1/",
+  "https://169.254.169.254/latest/meta-data/",
+  "https://[::1]/",
+  "https://[::]/",
+  "https://[fc00::1]/",
+  "https://[fe80::1]/",
+  "https://[::ffff:127.0.0.1]/",
+  "https://[::ffff:10.0.0.1]/",
+  "not a url",
+];
+
+describe("PATCH /api/sources/:id source URL validation", () => {
+  it("returns 400 INVALID_SOURCE_URL for each invalid URL and leaves the stored source unchanged", async () => {
+    const dependencies = await prepared();
+    const stored = {
+      id: "source-patch-1",
+      tenantId: tenant.id,
+      name: "Existing",
+      sourceUrl: sourceUrlFixture,
+      urls: [sourceUrlFixture],
+      stopped: false,
+    };
+    await dependencies.dataSources.save(stored);
+    const cookie = await loggedIn(dependencies);
+    const generalized = createWorkerApp(
+      { ...dependencies, allowedImportHosts: [] },
+      { DATA_SOURCE_GENERALIZATION_ENABLED: "true" },
+    );
+    for (const url of rejectedSourceUrls) {
+      const response = await requestJson(
+        generalized,
+        `/api/sources/${stored.id}`,
+        { method: "PATCH", headers: { cookie }, body: { urls: [url] } },
+      );
+      expect(response.status, url).toBe(400);
+      const body = (await response.json()) as { error: { code: string } };
+      expect(body.error.code, url).toBe("INVALID_SOURCE_URL");
+      expect(await dependencies.dataSources.findById(stored.id), url).toEqual(
+        stored,
+      );
+    }
   });
 });

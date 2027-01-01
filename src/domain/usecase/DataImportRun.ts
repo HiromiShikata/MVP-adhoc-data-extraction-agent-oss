@@ -1,5 +1,6 @@
 import { isSuspiciousDrop } from "../import/importDropCheck";
 import { parseStorePage } from "../import/parseStorePage";
+import { parseWebPage } from "../import/parseWebPage";
 import type { ImportPagePort } from "./adapter-interface/import/ImportPagePort";
 import type { DataSourceRepository } from "./adapter-interface/repository/DataSourceRepository";
 import type {
@@ -14,6 +15,7 @@ type ImportInput = {
   importId: string;
   executedAt: string;
   pageUrls: string[];
+  generalizedParsing?: boolean;
 };
 type ImportResult =
   | { ok: true; rowCount: number }
@@ -41,16 +43,29 @@ export const runDataImport = async (
   const rows: ImportedRowRecord[] = [];
   try {
     for (const [index, pageUrl] of input.pageUrls.entries()) {
-      const parsed = parseStorePage(
-        await dependencies.fetchPage.fetchPage(pageUrl),
-        pageUrl,
-      );
-      rows.push({
-        id: `${input.importId}-${index}`,
-        rowKey: parsed.rowKey,
-        dataSourceId: input.dataSourceId,
-        fields: parsed.fields,
-      });
+      const html = await dependencies.fetchPage.fetchPage(pageUrl);
+      if (!input.generalizedParsing) {
+        const parsed = parseStorePage(html, pageUrl);
+        rows.push({
+          id: `${input.importId}-${index}`,
+          rowKey: parsed.rowKey,
+          dataSourceId: input.dataSourceId,
+          fields: parsed.fields,
+        });
+        continue;
+      }
+      const parsed = parseWebPage(html, pageUrl);
+      if (parsed.length === 0) return { ok: false, reason: "parse_failed" };
+      for (const [rowIndex, parsedRow] of parsed.entries())
+        rows.push({
+          id:
+            parsed.length === 1
+              ? `${input.importId}-${index}`
+              : `${input.importId}-${index}-${rowIndex}`,
+          rowKey: parsedRow.rowKey,
+          dataSourceId: input.dataSourceId,
+          fields: parsedRow.fields,
+        });
     }
   } catch {
     return { ok: false, reason: "parse_failed" };

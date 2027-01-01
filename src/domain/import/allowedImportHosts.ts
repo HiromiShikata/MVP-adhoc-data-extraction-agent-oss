@@ -18,3 +18,8 @@ export const isAllowedImportUrl = (
 };
 
 export const GENERAL_IMPORT_HOSTS: readonly string[] = [];
+
+export const isImportHostAllowed = (
+  hostname: string,
+  allowedHosts: readonly string[],
+): boolean => allowedHosts.length === 0 || allowedHosts.includes(hostname);

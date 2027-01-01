@@ -109,7 +109,9 @@ export interface SpotSupportListRepository
 class MemoryDataSourceRepository implements DataSourceRepository {
   constructor(readonly records: DataSourceRecord[]) {}
   async save(record: DataSourceRecord) {
-    this.records.push(record);
+    const index = this.records.findIndex((item) => item.id === record.id);
+    if (index === -1) this.records.push(record);
+    else this.records[index] = record;
   }
   async findById(id: string) {
     return this.records.find((record) => record.id === id) ?? null;
@@ -577,6 +579,7 @@ export const createInMemoryDependencies = () => {
     allowedImportHosts: ["www.example-brand.test"],
     model,
     modelCalls,
+    hostResolver: { resolve: async () => ["93.184.216.34"] },
     importPage,
     sqlExecutor,
     clock: { now: () => "2026-01-01T00:00:00.000Z" },
