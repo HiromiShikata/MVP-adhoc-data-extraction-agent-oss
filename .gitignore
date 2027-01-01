@@ -12,3 +12,5 @@ playwright-report/
 *.key
 *.jks
 *.keystore
+/.e2e/
+/wrangler.e2e.toml
