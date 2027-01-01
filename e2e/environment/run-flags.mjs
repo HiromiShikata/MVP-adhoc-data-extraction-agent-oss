@@ -286,6 +286,8 @@ const main = async () => {
         "AWS_ACCESS_KEY_ID:e2e-local-only",
         "--var",
         "AWS_SECRET_ACCESS_KEY:e2e-local-only",
+        "--var",
+        `PUBLIC_BASE_URL:http://127.0.0.1:${stack.workerPort}`,
       ];
       for (const name of stack.flagNames) args.push("--var", `${name}:true`);
       const out = openSync(stack.logFile, "w");
