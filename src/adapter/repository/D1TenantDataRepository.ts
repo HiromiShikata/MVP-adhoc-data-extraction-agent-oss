@@ -22,6 +22,7 @@ export const tenantDataExportTableNames = [
   "rules",
   "spot_support_requests",
   "ai_usage",
+  "ai_cap_notices",
   "audit_logs",
   "sso_login_attempts",
   "tenant_exports",
@@ -42,6 +43,7 @@ const tenantTables = new Set([
   "rules",
   "spot_support_requests",
   "ai_usage",
+  "ai_cap_notices",
   "audit_logs",
   "tenant_exports",
 ]);
@@ -53,6 +55,7 @@ export const tenantDataDeletionStatements = [
   "DELETE FROM answers WHERE tenant_id=?",
   "DELETE FROM spot_support_requests WHERE tenant_id=?",
   "DELETE FROM ai_usage WHERE tenant_id=?",
+  "DELETE FROM ai_cap_notices WHERE tenant_id=?",
   "DELETE FROM imported_rows WHERE tenant_id=?",
   "DELETE FROM data_imports WHERE tenant_id=?",
   "DELETE FROM data_sources WHERE tenant_id=?",
