@@ -33,7 +33,7 @@ Cloudflare bindings and credentials are supplied through environment variables a
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`                      | Secrets                               | Credentials for sending mail through SES.                                                                                                   |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`                   | Environment and secret for deployment | Cloudflare account and API token used by Wrangler.                                                                                          |
 | `SES_TEST_ENDPOINT`                                               | Local only                            | Base URL of an SES-compatible server for the integration tests.                                                                             |
-| `E2E_BASE_URL`, `E2E_SUPERADMIN_EMAIL`, `E2E_SUPERADMIN_PASSWORD` | End-to-end test only                  | The deployed app under test and a SuperAdmin account on it.                                                                                 |
+| `E2E_BASE_URL`, `E2E_SUPERADMIN_EMAIL`, `E2E_SUPERADMIN_PASSWORD` | End-to-end test only                  | The app under test and a SuperAdmin on it. `e2e/environment/run-flags.mjs` sets these for the local stacks.                                 |
 | `E2E_STORE_FIXTURE_ORIGIN`                                        | End-to-end test only                  | HTTPS origin that serves the pages in `e2e/fixtures/`. Its host must be listed in `ALLOWED_IMPORT_HOSTS` on the target.                     |
 
 ## Local development
@@ -61,11 +61,39 @@ SES_TEST_ENDPOINT=http://127.0.0.1:5055 npm run test:integration
 
 ## End-to-end tests
 
-The Playwright spec in `e2e/` drives a deployed environment through its UI. It imports four fixture pages from `e2e/fixtures/` through `E2E_STORE_FIXTURE_ORIGIN`.
+`npm run e2e` runs the Playwright suite against two local stacks. It needs no Cloudflare, AWS, or Stripe account.
+
+- `on`: every setting listed in `e2e/flags-on.txt` is ON.
+- `off`: every setting is at its default, OFF.
+
+Each stack is a `wrangler dev` process with its own fresh local D1 (every file in `migrations/` applied, one SuperAdmin seeded) and local R2. Mail goes to a fake SES endpoint that keeps the messages, and the import fixtures are served over local HTTPS. The runner writes `wrangler.e2e.toml` and `.e2e/`; both are git-ignored. `wrangler.e2e.toml` is `wrangler.toml` with its `[ai]` table removed and `main` pointed at `e2e/environment/worker-entry.ts`. That entry runs the real Worker with the AI binding replaced by `e2e/environment/fake-workers-ai.ts`, which returns fixed answers. `wrangler.toml` itself keeps the real entry and binding, so the fake is not reachable from the default or staging environment.
+
+The Playwright projects are:
+
+- `flags-on`: every spec except `*-disabled.spec.ts`, `e2e/ai-question-real.spec.ts`, and `e2e/ui-layout.spec.ts`.
+- `flags-off`: the `*-disabled.spec.ts` specs, `e2e/slice1.spec.ts`, and `e2e/ai-question.spec.ts`. The baseline and AI journeys must pass in both stacks.
+- `storybook`: `e2e/ui-layout.spec.ts`. It runs against a static Storybook build in its own CI job, not in `npm run e2e`.
+- `real-ai`: `e2e/ai-question-real.spec.ts`. It is not part of `npm run e2e`.
+
+Run once per machine first: `npx playwright install chromium`.
 
 ```sh
-npx playwright test
+npm run e2e          # start both stacks, run both projects, stop the stacks
+npm run e2e:serve    # start both stacks and keep them running
 ```
+
+### Adding a feature
+
+1. Add the Worker setting name to `e2e/flags-on.txt`, one per line. Read it in the Worker as `NAME` and in the web build as `import.meta.env.VITE_NAME`. The runner sets both to `true` for the ON stack only.
+2. Name a feature spec `e2e/<feature>.spec.ts`, which runs in `flags-on`. Name a spec that checks the feature is hidden while OFF `e2e/<feature>-disabled.spec.ts`, which runs in `flags-off`.
+3. If a spec reads its own switch from the environment, set it in `specSwitches` in `e2e/environment/run-flags.mjs`.
+4. Do not use `if` or early returns in a spec. Select the project by file name instead.
+
+### AI question scenario
+
+`e2e/ai-question.spec.ts` runs in CI on the `flags-on` stack. Its AI binding is the fixed-answer stand-in: for a question that asks for store names and addresses it runs one `SELECT` and submits the columns, and for any other question it files a spot-support request. The scenario steps live in `e2e/support/ai-question-journey.ts`.
+
+`e2e/ai-question-real.spec.ts` runs the same steps against the real AI model. It is excluded from CI. Run it by hand against a deployed environment with `E2E_BASE_URL` and the `E2E_*` variables set: `npm run e2e:real-ai`.
 
 ## Storybook
 
@@ -73,6 +101,8 @@ npx playwright test
 npm run storybook
 npm run build-storybook
 ```
+
+CI's `storybook` job builds Storybook, serves `storybook-static` on port 6006, and runs `e2e/ui-layout.spec.ts` with `STORYBOOK_URL` set. Run the same check locally with `STORYBOOK_URL=<url> npx playwright test --project=storybook`.
 
 ## Deployment
 
