@@ -558,15 +558,25 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       return c.json({
         plannedMoves: planned.plannedMoves,
         unresolved: planned.unresolved,
+        deletedUnresolvedKeys: [],
+        ignoredUnresolvedKeys: [],
         failureCount: 0,
       });
+    const deleteUnresolvedKeys = Array.isArray(input.deleteUnresolvedKeys)
+      ? input.deleteUnresolvedKeys.filter(
+          (key): key is string => typeof key === "string",
+        )
+      : [];
     try {
-      await migrateLegacyImportedPages(dependenciesForMigration, {
-        execution: "execute",
-      });
+      const executed = await migrateLegacyImportedPages(
+        dependenciesForMigration,
+        { execution: "execute", deleteUnresolvedKeys },
+      );
       return c.json({
-        plannedMoves: planned.plannedMoves,
-        unresolved: planned.unresolved,
+        plannedMoves: executed.plannedMoves,
+        unresolved: executed.unresolved,
+        deletedUnresolvedKeys: executed.deletedUnresolvedKeys,
+        ignoredUnresolvedKeys: executed.ignoredUnresolvedKeys,
         failureCount: 0,
       });
     } catch (error) {
@@ -576,6 +586,8 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         {
           plannedMoves: planned.plannedMoves,
           unresolved: planned.unresolved,
+          deletedUnresolvedKeys: [],
+          ignoredUnresolvedKeys: [],
           failureCount,
         },
         500,

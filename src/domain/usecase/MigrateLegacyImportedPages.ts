@@ -21,6 +21,7 @@ type MigrationDependencies = {
 
 type MigrationOptions = {
   execution?: "" | "execute";
+  deleteUnresolvedKeys?: string[];
 };
 
 type PlannedMove = {
@@ -92,7 +93,13 @@ export const migrateLegacyImportedPages = async (
         url: page.url,
       });
 
-  if (options.execution !== "execute") return { plannedMoves, unresolved };
+  if (options.execution !== "execute")
+    return {
+      plannedMoves,
+      unresolved,
+      deletedUnresolvedKeys: [],
+      ignoredUnresolvedKeys: [],
+    };
 
   const errors: unknown[] = [];
   const movesByLegacyKey = new Map<string, PlannedMove[]>();
@@ -114,7 +121,27 @@ export const migrateLegacyImportedPages = async (
       errors.push(error);
     }
   }
+  const unresolvedKeys = new Set(unresolved.map((page) => page.key));
+  const deletedUnresolvedKeys: string[] = [];
+  const ignoredUnresolvedKeys: string[] = [];
+  for (const key of new Set(options.deleteUnresolvedKeys ?? [])) {
+    if (!unresolvedKeys.has(key)) {
+      ignoredUnresolvedKeys.push(key);
+      continue;
+    }
+    try {
+      await dependencies.storage.delete(key);
+      deletedUnresolvedKeys.push(key);
+    } catch (error) {
+      errors.push(error);
+    }
+  }
   if (errors.length > 0)
     throw new AggregateError(errors, "Legacy imported page migration failed");
-  return { plannedMoves, unresolved };
+  return {
+    plannedMoves,
+    unresolved,
+    deletedUnresolvedKeys,
+    ignoredUnresolvedKeys,
+  };
 };

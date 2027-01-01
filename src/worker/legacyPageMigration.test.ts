@@ -305,6 +305,66 @@ describe("legacy page migration HTTP API", () => {
     ]);
   });
 
+  it("deletes an unresolved page only when the super administrator names its key", async () => {
+    const missingUrl = "https://example.com/named-missing";
+    const otherMissingUrl = "https://example.com/unnamed-missing";
+    const storage = new InMemoryMigrationStorage(
+      new Map([
+        [legacyPageKey(missingUrl), "named page"],
+        [legacyPageKey(otherMissingUrl), "unnamed page"],
+      ]),
+    );
+    const dependencies = {
+      ...createInMemoryDependencies(),
+      legacyPageMigrationEnabled: "true",
+      legacyPageTenantLinks: {
+        links: [] as Array<{ tenantId: string; url: string }>,
+      },
+      legacyPageStorage: storage,
+    };
+    await dependencies.users.save({
+      id: "super-admin-named-delete",
+      tenantId: null,
+      email: "super-admin-named-delete@example.invalid",
+      displayName: "Super Administrator",
+      passwordHash: await testPasswordHasher.hashPassword("correct-password"),
+      isSuperAdmin: true,
+      suspended: false,
+    });
+    const cookie = await cookieFrom(
+      await requestJson(createWorkerApp(dependencies), "/api/auth/login", {
+        method: "POST",
+        body: {
+          email: "super-admin-named-delete@example.invalid",
+          password: "correct-password",
+        },
+      }),
+    );
+
+    const response = await requestJson(
+      createWorkerApp(dependencies),
+      migrationPath,
+      {
+        headers: { cookie },
+        method: "POST",
+        body: {
+          execute: true,
+          deleteUnresolvedKeys: [legacyPageKey(missingUrl)],
+        },
+      },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      deletedUnresolvedKeys: [legacyPageKey(missingUrl)],
+      ignoredUnresolvedKeys: [],
+      failureCount: 0,
+    });
+    expect(storage.objects).toEqual(
+      new Map([[legacyPageKey(otherMissingUrl), "unnamed page"]]),
+    );
+  });
+
   it("continues after a copy failure and returns HTTP 500 with the failure count", async () => {
     const failedUrl = "https://example.com/fails";
     const copiedUrl = "https://example.com/copies";

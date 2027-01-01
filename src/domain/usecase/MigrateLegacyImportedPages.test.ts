@@ -240,6 +240,62 @@ describe("migrateLegacyImportedPages", () => {
     expect(storage.deletes).toEqual([legacyPageKey(copiedUrl)]);
   });
 
+  it("deletes only the unresolved keys that the operator names, and reports named keys that are not unresolved", async () => {
+    const unresolvedNamed = "https://example.com/no-tenant-named";
+    const unresolvedKept = "https://example.com/no-tenant-kept";
+    const identified = "https://example.com/identified";
+    const namedButIdentified = legacyPageKey(identified);
+    const storage = new InMemoryPageStorage(
+      new Map([
+        [legacyPageKey(unresolvedNamed), "orphan named"],
+        [legacyPageKey(unresolvedKept), "orphan kept"],
+        [legacyPageKey(identified), "identified"],
+      ]),
+    );
+
+    const result = await migrateLegacyImportedPages(
+      dependencies(storage, [{ tenantId: "tenant-1", url: identified }]),
+      {
+        execution: "execute",
+        deleteUnresolvedKeys: [
+          legacyPageKey(unresolvedNamed),
+          namedButIdentified,
+          legacyPageKey(unresolvedNamed),
+        ],
+      },
+    );
+
+    expect(result.unresolved.map((page) => page.key)).toEqual([
+      legacyPageKey(unresolvedNamed),
+      legacyPageKey(unresolvedKept),
+    ]);
+    expect(result.deletedUnresolvedKeys).toEqual([
+      legacyPageKey(unresolvedNamed),
+    ]);
+    expect(result.ignoredUnresolvedKeys).toEqual([namedButIdentified]);
+    expect(storage.objects).toEqual(
+      new Map([
+        [legacyPageKey(unresolvedKept), "orphan kept"],
+        [tenantPageKey("tenant-1", identified), "identified"],
+      ]),
+    );
+  });
+
+  it("deletes no unresolved key during a dry run even when keys are named", async () => {
+    const url = "https://example.com/orphan-dry-run";
+    const storage = new InMemoryPageStorage(
+      new Map([[legacyPageKey(url), "orphan"]]),
+    );
+
+    const result = await migrateLegacyImportedPages(dependencies(storage, []), {
+      deleteUnresolvedKeys: [legacyPageKey(url)],
+    });
+
+    expect(result.deletedUnresolvedKeys).toEqual([]);
+    expect(storage.deletes).toEqual([]);
+    expect(storage.objects).toEqual(new Map([[legacyPageKey(url), "orphan"]]));
+  });
+
   it("defaults to a dry run when execution opt-in is absent or empty", async () => {
     const url = "https://example.com/dry-run";
     const cases = [{}, { execution: "" }] as const;
