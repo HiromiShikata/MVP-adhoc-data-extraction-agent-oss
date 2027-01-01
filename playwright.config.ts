@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 const disabledSpecs = /-disabled\.spec\.ts$/;
 const baselineSpec = /slice1\.spec\.ts$/;
+const aiQuestionSpec = /ai-question\.spec\.ts$/;
 const realAiSpec = /ai-question-real\.spec\.ts$/;
 const storybookSpec = /ui-layout\.spec\.ts$/;
 
@@ -25,7 +26,7 @@ export default defineConfig({
     {
       name: "flags-off",
       outputDir: "test-results/flags-off",
-      testMatch: [disabledSpecs, baselineSpec],
+      testMatch: [disabledSpecs, baselineSpec, aiQuestionSpec],
       testIgnore: [realAiSpec, storybookSpec],
     },
     {

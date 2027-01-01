@@ -71,7 +71,7 @@ Each stack is a `wrangler dev` process with its own fresh local D1 (every file i
 The Playwright projects are:
 
 - `flags-on`: every spec except `*-disabled.spec.ts`, `e2e/ai-question-real.spec.ts`, and `e2e/ui-layout.spec.ts`.
-- `flags-off`: the `*-disabled.spec.ts` specs and `e2e/slice1.spec.ts`. The baseline journey must pass in both stacks.
+- `flags-off`: the `*-disabled.spec.ts` specs, `e2e/slice1.spec.ts`, and `e2e/ai-question.spec.ts`. The baseline and AI journeys must pass in both stacks.
 - `storybook`: `e2e/ui-layout.spec.ts`. It runs against a static Storybook build in its own CI job, not in `npm run e2e`.
 - `real-ai`: `e2e/ai-question-real.spec.ts`. It is not part of `npm run e2e`.
 
