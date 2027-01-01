@@ -2,7 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 const disabledSpecs = /-disabled\.spec\.ts$/;
 const baselineSpec = /slice1\.spec\.ts$/;
-const aiScenarioSpec = /ai-question\.spec\.ts$/;
+const realAiSpec = /ai-question-real\.spec\.ts$/;
+const storybookSpec = /ui-layout\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -19,13 +20,25 @@ export default defineConfig({
     {
       name: "flags-on",
       outputDir: "test-results/flags-on",
-      testIgnore: [disabledSpecs, aiScenarioSpec],
+      testIgnore: [disabledSpecs, realAiSpec, storybookSpec],
     },
     {
       name: "flags-off",
       outputDir: "test-results/flags-off",
       testMatch: [disabledSpecs, baselineSpec],
-      testIgnore: [aiScenarioSpec],
+      testIgnore: [realAiSpec, storybookSpec],
+    },
+    {
+      // Run by hand against a deployed environment. Not part of `npm run e2e`.
+      name: "real-ai",
+      outputDir: "test-results/real-ai",
+      testMatch: [realAiSpec],
+    },
+    {
+      // Run by the storybook job in CI against a static Storybook build. Not part of `npm run e2e`.
+      name: "storybook",
+      outputDir: "test-results/storybook",
+      testMatch: [storybookSpec],
     },
   ],
 });

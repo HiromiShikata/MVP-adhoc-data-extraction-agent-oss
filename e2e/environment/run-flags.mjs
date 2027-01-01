@@ -45,9 +45,17 @@ const readFlagNames = () => {
 
 const writeE2eWranglerConfig = () => {
   const source = readFileSync(path.join(root, "wrangler.toml"), "utf8");
-  const config = source.replace(/^\[ai\][\s\S]*?(?=^\[)/m, "");
-  if (config === source) {
+  const withoutAi = source.replace(/^\[ai\][\s\S]*?(?=^\[)/m, "");
+  if (withoutAi === source) {
     throw new Error("wrangler.toml has no top-level [ai] table to remove");
+  }
+  // The local stacks use the fixed-answer AI in e2e/environment/worker-entry.ts. The real entry stays in wrangler.toml.
+  const config = withoutAi.replace(
+    'main = "src/worker/index.ts"',
+    'main = "e2e/environment/worker-entry.ts"',
+  );
+  if (config === withoutAi) {
+    throw new Error("wrangler.toml has no top-level main entry to replace");
   }
   writeFileSync(path.join(root, "wrangler.e2e.toml"), config);
 };

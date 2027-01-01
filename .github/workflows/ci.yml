@@ -207,3 +207,43 @@ jobs:
             .e2e/logs/
           if-no-files-found: ignore
           retention-days: 7
+  storybook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build-storybook
+      # Serves the static Storybook build and runs the responsive layout checks against it.
+      - name: Run Storybook layout checks
+        run: |
+          set -euo pipefail
+          python3 -m http.server 6006 --bind 127.0.0.1 --directory storybook-static > "$RUNNER_TEMP/storybook-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:6006/iframe.html > /dev/null; then break; fi
+            sleep 1
+          done
+          STORYBOOK_URL=http://127.0.0.1:6006 npx playwright test --project=storybook
+      - name: Upload storybook artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: storybook-artifacts
+          path: |
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7

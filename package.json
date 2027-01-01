@@ -21,7 +21,8 @@
     "db:migrate:production": "wrangler d1 migrations apply DB --remote",
     "create-super-admin": "node --experimental-strip-types scripts/create-super-admin.ts",
     "prepare": "git config core.hooksPath .githooks",
-    "e2e:serve": "node e2e/environment/run-flags.mjs --serve"
+    "e2e:serve": "node e2e/environment/run-flags.mjs --serve",
+    "e2e:real-ai": "playwright test --project=real-ai"
   },
   "dependencies": {
     "@radix-ui/react-checkbox": "^1.4.8",
