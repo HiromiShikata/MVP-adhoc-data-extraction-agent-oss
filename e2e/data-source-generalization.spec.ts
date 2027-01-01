@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createOwnerWithImportedStore } from "./support/owner-with-store";
 
-// Runs in the flags-on stack, where DATA_SOURCE_GENERALIZATION_ENABLED is ON.
-// A source URL that names an internal address is refused at registration.
 test("Owner's source registration refuses an internal address", async ({
   page,
 }) => {

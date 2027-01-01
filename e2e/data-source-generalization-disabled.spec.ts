@@ -1,9 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createOwnerWithImportedStore } from "./support/owner-with-store";
 
-// Runs in the flags-off stack, where DATA_SOURCE_GENERALIZATION_ENABLED is at
-// its default OFF. The host must be listed in ALLOWED_IMPORT_HOSTS, so a public
-// host outside that list is refused as before.
 test("Owner's source registration refuses a host outside the allowed list while OFF", async ({
   page,
 }) => {
