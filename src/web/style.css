@@ -481,6 +481,6 @@ th {
   margin-top: 16px;
   font-size: 13px;
 }
-.legal-links a {
+.legal-links a:link {
   color: #3e6eb3;
 }
