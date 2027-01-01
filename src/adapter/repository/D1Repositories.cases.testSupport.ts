@@ -167,6 +167,7 @@ export const defineD1RepositoryCases = (getDatabase: () => D1Database) => {
           id: "log-a",
           tenantId: "tenant-a",
           userId: "user-a",
+          userName: null,
           action: "source.update",
           detail: "a",
           occurredAt: "2026-01-03T00:00:00.000Z",

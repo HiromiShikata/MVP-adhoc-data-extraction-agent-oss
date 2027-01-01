@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import "./style.css";
 import { api } from "./api";
 import { Layout } from "./components/Layout";
+import { permissionAuditScreensEnabled } from "./featureFlags";
 import { AdminTenantsPage } from "./pages/admin-tenants";
 import { ForbiddenPage } from "./pages/forbidden";
 import { InvitationPage } from "./pages/invitations";
@@ -13,6 +14,7 @@ import { NewRequestPage } from "./pages/request-new";
 import { RequestsPage } from "./pages/requests";
 import { RulesPage } from "./pages/rules";
 import { SettingsPage } from "./pages/settings";
+import { AuditLogsPage } from "./pages/settings-audit-logs";
 import { SourceDetailPage } from "./pages/source-detail";
 import { SourcesPage } from "./pages/sources";
 import { SpotSupportPage } from "./pages/spot-support";
@@ -175,6 +177,16 @@ const App = () => (
                   </PermissionRoute>
                 }
               />
+              {permissionAuditScreensEnabled && (
+                <Route
+                  path="/settings/audit-logs"
+                  element={
+                    <PermissionRoute permission="audit-logs.view">
+                      <AuditLogsPage />
+                    </PermissionRoute>
+                  }
+                />
+              )}
               <Route path="*" element={<Navigate to="/requests" replace />} />
             </Routes>
           </Private>
