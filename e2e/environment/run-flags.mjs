@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -286,6 +286,8 @@ const main = async () => {
         "AWS_ACCESS_KEY_ID:e2e-local-only",
         "--var",
         "AWS_SECRET_ACCESS_KEY:e2e-local-only",
+        "--var",
+        `SSO_SECRET_ENCRYPTION_KEY:${randomBytes(32).toString("base64")}`,
       ];
       for (const name of stack.flagNames) args.push("--var", `${name}:true`);
       const out = openSync(stack.logFile, "w");
