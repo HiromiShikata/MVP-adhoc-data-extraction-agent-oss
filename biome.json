@@ -2,17 +2,10 @@
   "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2 },
   "css": { "parser": { "tailwindDirectives": true } },
+  "json": { "parser": { "allowComments": true } },
   "linter": { "enabled": true, "rules": { "recommended": true } },
   "files": {
-    "includes": [
-      "**",
-      "!.github/instructions/code-review.instructions.md",
-      "!.github/workflows/api-created_issue_pr.yml",
-      "!.github/workflows/ci-failure-issue-creator.yml",
-      "!.github/workflows/configs/commitlint.config.cjs",
-      "!.github/workflows/umino-project.yml",
-      "!renovate.json"
-    ]
+    "includes": ["**"]
   },
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true }
 }
