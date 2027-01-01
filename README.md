@@ -67,6 +67,18 @@ The Playwright spec in `e2e/` drives a deployed environment through its UI. It i
 npx playwright test
 ```
 
+The audit log screen and the data source scope of roles are behind `VITE_PERMISSION_AUDIT_SCREENS_ENABLED`, a build-time variable. Two specs cover the two states, and each runs against a build made with that state. The golden path must pass in both states.
+
+```sh
+VITE_PERMISSION_AUDIT_SCREENS_ENABLED=true npx vite build
+npx playwright test e2e/permission-audit-screens-flag-on.spec.ts
+
+npx vite build
+npx playwright test e2e/permission-audit-screens-flag-off.spec.ts
+```
+
+To run both against a local Worker, apply the migrations with `npx wrangler d1 migrations apply DB --local`, create a SuperAdmin with `npm run create-super-admin -- --local`, start the Worker with `npx wrangler dev --local` and set `E2E_BASE_URL` to its URL. The `[ai]` binding in `wrangler.toml` stops `wrangler dev --local` from starting ("AI bindings do not support local development"). The flag-gated specs do not call the AI model, so run `wrangler dev` against a copy of the configuration without that block.
+
 ## Storybook
 
 ```sh
