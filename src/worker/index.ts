@@ -42,6 +42,7 @@ type Environment = {
   FILES: R2Bucket;
   WORKERS_AI_MODEL?: string;
   GIT_COMMIT?: string;
+  LEGAL_EFFECTIVE_DATE?: string;
   SSO_SECRET_ENCRYPTION_KEY?: string;
   OPERATOR_EMAIL?: string;
   MAIL_FROM?: string;
@@ -165,6 +166,7 @@ export const fetchWorker = (
       ...parseAllowedImportHosts(environment.ALLOWED_IMPORT_HOSTS),
     ],
     gitCommit: environment.GIT_COMMIT ?? "development",
+    legalEffectiveDate: environment.LEGAL_EFFECTIVE_DATE,
   }).fetch(request);
 
 export default {

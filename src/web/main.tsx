@@ -7,6 +7,7 @@ import { Layout } from "./components/Layout";
 import { AdminTenantsPage } from "./pages/admin-tenants";
 import { ForbiddenPage } from "./pages/forbidden";
 import { InvitationPage } from "./pages/invitations";
+import { LegalDocumentPage } from "./pages/legal-documents";
 import { LoginPage } from "./pages/login";
 import { RequestDetailPage } from "./pages/request-detail";
 import { NewRequestPage } from "./pages/request-new";
@@ -75,6 +76,7 @@ const App = () => (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/invitations/:token" element={<InvitationPage />} />
+      <Route path="/legal/:document" element={<LegalDocumentPage />} />
       <Route
         path="*"
         element={
