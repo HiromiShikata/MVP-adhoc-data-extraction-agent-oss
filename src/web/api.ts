@@ -4,6 +4,7 @@ export class ApiError extends Error {
   constructor(
     readonly code: string | null,
     message: string,
+    readonly status?: number,
   ) {
     super(message);
   }
@@ -23,6 +24,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(
       typeof error === "string" ? error : null,
       (typeof error === "object" && error?.message) || "通信に失敗しました",
+      response.status,
     );
   }
   return response.status === 204

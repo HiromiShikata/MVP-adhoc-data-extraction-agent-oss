@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, send } from "../../../../api";
 import type { InvitationInfo } from "../../domain/Invitation";
+
+const isNotFoundError = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  "status" in error &&
+  error.status === 404;
 export const useInvitationActivation = () => {
   const { token } = useParams();
   const navigate = useNavigate();
@@ -10,9 +16,15 @@ export const useInvitationActivation = () => {
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     setLoading(true);
+    setError("");
     api<InvitationInfo>(`/invitations/${token}`)
       .then(setInfo)
-      .catch(() => setInfo(null))
+      .catch((caught: unknown) => {
+        setInfo(null);
+        if (isNotFoundError(caught)) return;
+        console.error(caught);
+        setError("招待を読み込めませんでした");
+      })
       .finally(() => setLoading(false));
   }, [token]);
   const accept = async (password: string) => {

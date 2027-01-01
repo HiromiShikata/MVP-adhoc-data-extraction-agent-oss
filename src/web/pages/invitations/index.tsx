@@ -11,7 +11,11 @@ export const InvitationPage = () => {
   if (!activation.info)
     return (
       <div className="center">
-        <h1>招待が見つかりません</h1>
+        {activation.error ? (
+          <p>{activation.error}</p>
+        ) : (
+          <h1>招待が見つかりません</h1>
+        )}
       </div>
     );
   return (
