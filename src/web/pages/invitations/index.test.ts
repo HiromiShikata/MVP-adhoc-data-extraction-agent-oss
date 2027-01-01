@@ -63,4 +63,18 @@ describe("InvitationPage loading state", () => {
     expect(markup).toContain("アカウントの有効化");
     expect(markup).not.toContain("招待が見つかりません");
   });
+
+  it("shows the lookup error instead of not-found feedback", () => {
+    mockedUseInvitationActivation.mockReturnValue({
+      loading: false,
+      info: null,
+      error: "招待を読み込めませんでした",
+      accept: vi.fn(),
+    });
+
+    const markup = renderInvitationPage();
+
+    expect(markup).toContain("招待を読み込めませんでした");
+    expect(markup).not.toContain("招待が見つかりません");
+  });
 });
