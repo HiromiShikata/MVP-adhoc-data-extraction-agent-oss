@@ -184,6 +184,54 @@ describe("source URL generalization feature flag", () => {
     ]);
   });
 
+  it("audits the source URLs that a PATCH changes while the flag is true", async () => {
+    const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
+    const created = await requestJson(
+      appWithFlag(dependencies, undefined),
+      "/api/sources",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: {
+          name: "Example Brand",
+          urls: ["https://www.example-brand.test/stores"],
+        },
+      },
+    );
+    expect(created.status).toBe(201);
+    const sourceId = dependencies.state.dataSources[0]?.id;
+
+    const response = await requestJson(
+      appWithFlag(dependencies, "true"),
+      `/api/sources/${sourceId}`,
+      {
+        method: "PATCH",
+        headers: { cookie },
+        body: { urls: ["https://www.example-brand.org/stores"] },
+      },
+    );
+
+    expect(response.status).toBe(200);
+    const audit = dependencies.state.auditLogs.find(
+      (record) => record.action === "source.update",
+    );
+    expect(JSON.parse(audit?.detail ?? "null")).toEqual({
+      targetType: "data_source",
+      targetId: sourceId,
+      changes: {
+        sourceUrl: {
+          before: "https://www.example-brand.test/stores",
+          after: "https://www.example-brand.org/stores",
+        },
+        urls: {
+          before: ["https://www.example-brand.test/stores"],
+          after: ["https://www.example-brand.org/stores"],
+        },
+      },
+    });
+  });
+
   it("narrows generic sources to the listed hosts while the flag is true and the list is set", async () => {
     const dependencies = await prepared();
     const cookie = await loggedIn(dependencies);
