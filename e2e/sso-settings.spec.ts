@@ -5,6 +5,10 @@ test("owner registers the tenant SSO provider on the SSO settings screen", async
   page,
 }) => {
   const baseUrl = await createOwnerWithImportedStore(page);
+  const fixtureOrigin = process.env.E2E_STORE_FIXTURE_ORIGIN;
+  expect(fixtureOrigin).toBeTruthy();
+  const issuer = `${fixtureOrigin}/idp/e2e`;
+  const rotatedIssuer = `${fixtureOrigin}/idp/e2e-2`;
 
   await page.getByRole("link", { name: "SSO の設定" }).click();
   await expect(page).toHaveURL(/\/settings\/sso$/);
@@ -20,7 +24,7 @@ test("owner registers the tenant SSO provider on the SSO settings screen", async
   await page.goto(`${baseUrl}/settings/tenant`);
   await expect(page).toHaveURL(/\/settings\/sso$/);
 
-  await page.getByLabel("Issuer").fill("https://idp.example.invalid");
+  await page.getByLabel("Issuer").fill(issuer);
   await page.getByLabel("クライアント ID").fill("e2e-client-id");
   await page.getByLabel("クライアントシークレット").fill("e2e-client-secret");
   const saveResponse = page.waitForResponse(
@@ -33,16 +37,14 @@ test("owner registers the tenant SSO provider on the SSO settings screen", async
 
   await page.reload();
   await expect(page.getByText("保存済み")).toBeVisible();
-  await expect(page.getByLabel("Issuer")).toHaveValue(
-    "https://idp.example.invalid",
-  );
+  await expect(page.getByLabel("Issuer")).toHaveValue(issuer);
   await expect(page.getByLabel("クライアントシークレット")).toHaveValue("");
   await expect(page.getByLabel("クライアントシークレット")).toHaveAttribute(
     "placeholder",
     /●+/,
   );
 
-  await page.getByLabel("Issuer").fill("https://idp2.example.invalid");
+  await page.getByLabel("Issuer").fill(rotatedIssuer);
   const keepSecretResponse = page.waitForResponse(
     (response) =>
       response.request().method() === "PUT" &&
@@ -53,7 +55,5 @@ test("owner registers the tenant SSO provider on the SSO settings screen", async
 
   await page.reload();
   await expect(page.getByText("保存済み")).toBeVisible();
-  await expect(page.getByLabel("Issuer")).toHaveValue(
-    "https://idp2.example.invalid",
-  );
+  await expect(page.getByLabel("Issuer")).toHaveValue(rotatedIssuer);
 });
