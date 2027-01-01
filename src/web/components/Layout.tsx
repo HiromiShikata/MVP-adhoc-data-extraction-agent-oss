@@ -8,6 +8,7 @@ type Me = {
   isSuperAdmin: boolean;
   roleNames: string[];
   permissions: { code: string }[];
+  tenantExportEnabled?: boolean;
 };
 const menu = [
   ["依頼一覧", "/requests"],
@@ -99,6 +100,15 @@ export const Layout = ({ me, children }: { me: Me; children: ReactNode }) => {
                 {label}
               </Link>
             ))}
+        {tenantSelected && me.tenantExportEnabled === true && (
+          <Link
+            className={linkClass("/settings/tenant/exports")}
+            to="/settings/tenant/exports"
+            onClick={() => setOpen(false)}
+          >
+            <i>•</i>データのエクスポート
+          </Link>
+        )}
         {tenantSelected && me.isSuperAdmin && (
           <Link className={linkClass("/admin/tenants")} to="/admin/tenants">
             <i>•</i>テナント一覧

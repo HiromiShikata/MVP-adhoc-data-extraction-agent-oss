@@ -235,6 +235,32 @@ th {
   color: #555;
   background: #fafbfe;
 }
+.export-table {
+  min-width: 0;
+}
+.export-table th,
+.export-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.export-status {
+  display: inline-block;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.85em;
+}
+.export-table .button {
+  white-space: nowrap;
+}
+.export-status-completed {
+  background: #e7f6ec;
+  color: #17703a;
+}
+.export-status-creating {
+  background: #f1f2f5;
+  color: #555;
+}
 .status-row {
   display: flex;
   justify-content: space-between;

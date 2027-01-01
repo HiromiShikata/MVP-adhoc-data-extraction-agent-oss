@@ -9,6 +9,7 @@ import { D1AuditLogRepository } from "../adapter/repository/D1AuditLogRepository
 import { D1DataSourceRepository } from "../adapter/repository/D1DataSourceRepository";
 import { D1FileImportRepository } from "../adapter/repository/D1FileImportRepository";
 import { D1ImportedRowRepository } from "../adapter/repository/D1ImportedRowRepository";
+import { D1LegacyPageTenantLinkRepository } from "../adapter/repository/D1LegacyPageTenantLinkRepository";
 import { D1OperatorErrorRecordRepository } from "../adapter/repository/D1OperatorErrorRecordRepository";
 import { D1QuestionRepository } from "../adapter/repository/D1QuestionRepository";
 import { D1RoleRepository } from "../adapter/repository/D1RoleRepository";
@@ -16,19 +17,26 @@ import { D1RuleRepository } from "../adapter/repository/D1RuleRepository";
 import { D1SessionRepository } from "../adapter/repository/D1SessionRepository";
 import { D1SpotSupportRequestRepository } from "../adapter/repository/D1SpotSupportRequestRepository";
 import { D1SsoLoginAttemptRepository } from "../adapter/repository/D1SsoLoginAttemptRepository";
+import { D1TenantDataRepository } from "../adapter/repository/D1TenantDataRepository";
+import { D1TenantExportRepository } from "../adapter/repository/D1TenantExportRepository";
 import { D1TenantIdentityProviderRepository } from "../adapter/repository/D1TenantIdentityProviderRepository";
 import { D1TenantRepository } from "../adapter/repository/D1TenantRepository";
 import { D1TermRepository } from "../adapter/repository/D1TermRepository";
 import { D1UserRepository } from "../adapter/repository/D1UserRepository";
+import { R2TenantFileRepository } from "../adapter/repository/R2TenantFileRepository";
 import { D1SqlExecutor } from "../adapter/sql/D1SqlExecutor";
 import { FetchOidcProvider } from "../adapter/sso/FetchOidcProvider";
 import { R2FileStorage } from "../adapter/storage/R2FileStorage";
+import { R2LegacyPageStorage } from "../adapter/storage/R2LegacyPageStorage";
+import { R2TenantExportFileRepository } from "../adapter/storage/R2TenantExportFileRepository";
 import {
   GENERAL_IMPORT_HOSTS,
   parseAllowedImportHosts,
 } from "../domain/import/allowedImportHosts";
+import { notifyOperatorImmediately } from "../domain/operatorNotice/notifyOperator";
 import { productionPasswordHasher } from "../domain/password/passwordHash";
 import type { SecretCipherPort } from "../domain/usecase/adapter-interface/crypto/SecretCipherPort";
+import { deleteExpiredTenantData } from "../domain/usecase/DeleteExpiredTenantData";
 import type { RateLimitBinding } from "./app";
 import { createWorkerApp } from "./app";
 import { runScheduledJobs } from "./scheduled";
@@ -50,6 +58,9 @@ type Environment = {
   RATE_LIMIT_IP_AND_EMAIL?: RateLimitBinding;
   RATE_LIMIT_IP?: RateLimitBinding;
   ALLOW_UNLIMITED_ENTRY_FOR_LOCAL_DEVELOPMENT?: string;
+  TENANT_EXPORT_ENABLED?: string;
+  TENANT_DATA_DELETION_ENABLED?: string;
+  LEGACY_PAGE_MIGRATION_ENABLED?: string;
 };
 const secretCipherFrom = (
   keyBase64: string | undefined,
@@ -95,6 +106,8 @@ export const dependencies = (environment: Environment) => ({
   oidc: new FetchOidcProvider(),
   secretCipher: secretCipherFrom(environment.SSO_SECRET_ENCRYPTION_KEY),
   rules: new D1RuleRepository(environment.DB),
+  tenantData: new D1TenantDataRepository(environment.DB),
+  tenantFiles: new R2TenantFileRepository(environment.FILES),
   sqlExecutor: new D1SqlExecutor(environment.DB),
   imports: new D1FileImportRepository(environment.DB),
   clock: { now: () => new Date().toISOString() },
@@ -123,8 +136,33 @@ export const dependencies = (environment: Environment) => ({
         },
       }
     : {}),
+  tenantExportEnabled: environment.TENANT_EXPORT_ENABLED === "true",
+  tenantExports: new D1TenantExportRepository(environment.DB),
+  tenantExportFiles: new R2TenantExportFileRepository(environment.FILES),
+  legacyPageMigrationEnabled: environment.LEGACY_PAGE_MIGRATION_ENABLED ?? "",
+  legacyPageTenantLinks: new D1LegacyPageTenantLinkRepository(environment.DB),
+  legacyPageStorage: new R2LegacyPageStorage(environment.FILES),
 });
 export type WorkerDependencies = ReturnType<typeof dependencies>;
+
+export const TENANT_DATA_DELETION_CRON = "0 3 * * *";
+
+export const runScheduledTenantDataDeletion = async (
+  environment: Environment,
+  scheduledTime: number,
+  deleteExpired: typeof deleteExpiredTenantData = deleteExpiredTenantData,
+): Promise<boolean> => {
+  if (environment.TENANT_DATA_DELETION_ENABLED !== "true") return false;
+  await deleteExpired(
+    {
+      tenants: new D1TenantRepository(environment.DB),
+      tenantData: new D1TenantDataRepository(environment.DB),
+      tenantFiles: new R2TenantFileRepository(environment.FILES),
+    },
+    new Date(scheduledTime).toISOString(),
+  );
+  return true;
+};
 
 export const scheduled = (
   event: ScheduledController,
@@ -132,15 +170,49 @@ export const scheduled = (
   context: ExecutionContext,
 ) => {
   const deps = dependencies(environment);
+  const deletion =
+    event.cron === TENANT_DATA_DELETION_CRON
+      ? runScheduledTenantDataDeletion(environment, event.scheduledTime).catch(
+          async (error) => {
+            const detail = `tenantDataDeletion: ${error instanceof Error ? error.message : String(error)}`;
+            const occurredAt = new Date().toISOString();
+            await deps.operatorErrorRecords.save({
+              id: deps.ids.next(),
+              occurredAt,
+              category: "scheduledJobFailure",
+              detail,
+              summarizedAt: null,
+            });
+            try {
+              const notificationResult = await notifyOperatorImmediately(
+                {
+                  emailSender: deps.emailSender,
+                  operatorEmail: environment.OPERATOR_EMAIL ?? null,
+                  mailFrom: environment.MAIL_FROM ?? null,
+                },
+                { category: "scheduledJobFailure", detail, occurredAt },
+              );
+              if (notificationResult.status === "failed")
+                console.error(notificationResult);
+            } catch (notificationError) {
+              console.error(notificationError);
+            }
+            throw error;
+          },
+        )
+      : Promise.resolve(false);
   context.waitUntil(
-    runScheduledJobs(event.cron, {
-      records: deps.operatorErrorRecords,
-      emailSender: deps.emailSender,
-      operatorEmail: environment.OPERATOR_EMAIL ?? null,
-      mailFrom: environment.MAIL_FROM ?? null,
-      now: new Date(),
-      ids: deps.ids,
-    }),
+    Promise.all([
+      runScheduledJobs(event.cron, {
+        records: deps.operatorErrorRecords,
+        emailSender: deps.emailSender,
+        operatorEmail: environment.OPERATOR_EMAIL ?? null,
+        mailFrom: environment.MAIL_FROM ?? null,
+        now: new Date(),
+        ids: deps.ids,
+      }),
+      deletion,
+    ]),
   );
 };
 

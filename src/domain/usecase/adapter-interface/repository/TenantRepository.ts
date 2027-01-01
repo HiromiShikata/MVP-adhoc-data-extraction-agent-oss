@@ -3,6 +3,7 @@ export type TenantRecord = {
   name: string;
   suspended: boolean;
   monthlyAiCapUsdMicros: number;
+  contractEndedAt: string | null;
   notifyEmail?: string | null;
   showCitations?: boolean;
   blankRatioThreshold?: number;

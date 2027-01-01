@@ -8,13 +8,22 @@ import {
   permissionItems,
 } from "../domain/permission/permissionItems";
 import { sessionTokenHash } from "../domain/session/sessionTokenHash";
+import type { TenantExport } from "../domain/tenant/tenantExport";
 import { acceptAccountInvitation } from "../domain/usecase/AccountInvitationAccept";
+import type { TenantExportFileRepository } from "../domain/usecase/adapter-interface/repository/TenantExportFileRepository";
+import type { TenantExportRepository } from "../domain/usecase/adapter-interface/repository/TenantExportRepository";
 import { runDataImport } from "../domain/usecase/DataImportRun";
+import { migrateLegacyImportedPages } from "../domain/usecase/MigrateLegacyImportedPages";
 import { askQuestion } from "../domain/usecase/QuestionAsk";
 import { resolveSpotSupportRequest } from "../domain/usecase/SpotSupportRequestResolve";
 import { finishSsoLogin } from "../domain/usecase/SsoLoginFinish";
 import { startSsoLogin } from "../domain/usecase/SsoLoginStart";
 import { isPasswordLoginBlockedBySso } from "../domain/usecase/SsoPasswordLoginPolicy";
+import { createTenantExport } from "../domain/usecase/TenantExportCreate";
+import {
+  getTenantExportFile,
+  listTenantExports,
+} from "../domain/usecase/TenantExportQuery";
 import { saveTenantSsoSettings } from "../domain/usecase/TenantSsoSettingsSave";
 import { loginUser } from "../domain/usecase/UserLogin";
 import { toPublicUser } from "../domain/user/toPublicUser";
@@ -27,6 +36,20 @@ type Dependencies = WorkerDependencies & {
   entryRateLimit?: {
     ipAndEmail: RateLimitBinding;
     ip: RateLimitBinding;
+  };
+  tenantExportEnabled: boolean;
+  tenantExports: TenantExportRepository;
+  tenantExportFiles: TenantExportFileRepository;
+  legacyPageMigrationEnabled?: string;
+  legacyPageTenantLinks?: {
+    listPageTenantLinks?: () => Promise<{ tenantId: string; url: string }[]>;
+    links?: { tenantId: string; url: string }[];
+  };
+  legacyPageStorage?: {
+    list: (prefix: string) => Promise<string[]>;
+    get: (key: string) => Promise<string | null>;
+    put: (key: string, value: string) => Promise<void>;
+    delete: (key: string) => Promise<void>;
   };
 };
 export type RateLimitBinding = {
@@ -411,8 +434,165 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         tenantName: identity.tenant?.name ?? null,
         roleNames: identity.roles.map((role) => role.name),
         permissions: identity.grants,
+        tenantExportEnabled: dependencies.tenantExportEnabled,
       },
     });
+  });
+  const exportScope = async (request: Request) => {
+    const identity = await userFor(request);
+    if (!identity)
+      return {
+        error: jsonError("UNAUTHENTICATED", "Authentication required", 401),
+      } as const;
+    return {
+      identity: {
+        tenantId: tenantIdOf(identity),
+        actorIsOwner: identity.roles.some(
+          (role, index, roles) =>
+            role.isOwner === true &&
+            !roles
+              .slice(index + 1)
+              .some((candidate) => candidate.id === role.id),
+        ),
+      },
+    } as const;
+  };
+  const exportJson = (tenantExport: TenantExport) => ({
+    id: tenantExport.id,
+    status: tenantExport.status,
+    createdAt: tenantExport.createdAt,
+    expiresAt: tenantExport.expiresAt,
+  });
+  app.post("/api/tenant-exports", async (c) => {
+    if (!dependencies.tenantExportEnabled)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    const scope = await exportScope(c.req.raw);
+    if ("error" in scope) return scope.error;
+    const result = await createTenantExport(
+      {
+        tenants: dependencies.tenants,
+        tenantData: dependencies.tenantData,
+        exports: dependencies.tenantExports,
+        files: dependencies.tenantExportFiles,
+        newId: () => dependencies.ids.next(),
+      },
+      { ...scope.identity, nowIso: now() },
+    );
+    if (result.kind === "forbidden")
+      return jsonError("FORBIDDEN", "Owner required", 403);
+    if (result.kind === "retentionEnded")
+      return jsonError("GONE", "Export retention has ended", 410);
+    return c.json({ export: exportJson(result.export) }, 201);
+  });
+  app.get("/api/tenant-exports", async (c) => {
+    if (!dependencies.tenantExportEnabled)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    const scope = await exportScope(c.req.raw);
+    if ("error" in scope) return scope.error;
+    const result = await listTenantExports(
+      {
+        tenants: dependencies.tenants,
+        exports: dependencies.tenantExports,
+        files: dependencies.tenantExportFiles,
+      },
+      { ...scope.identity, nowIso: now() },
+    );
+    if (result.kind === "forbidden")
+      return jsonError("FORBIDDEN", "Owner required", 403);
+    if (result.kind === "retentionEnded")
+      return jsonError("GONE", "Export retention has ended", 410);
+    return c.json({ exports: result.exports.map(exportJson) });
+  });
+  app.get("/api/tenant-exports/:exportId/file", async (c) => {
+    if (!dependencies.tenantExportEnabled)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    const scope = await exportScope(c.req.raw);
+    if ("error" in scope) return scope.error;
+    const result = await getTenantExportFile(
+      {
+        tenants: dependencies.tenants,
+        exports: dependencies.tenantExports,
+        files: dependencies.tenantExportFiles,
+      },
+      {
+        ...scope.identity,
+        exportId: c.req.param("exportId"),
+        nowIso: now(),
+      },
+    );
+    if (result.kind === "forbidden")
+      return jsonError("FORBIDDEN", "Owner required", 403);
+    if (result.kind === "retentionEnded" || result.kind === "expired")
+      return jsonError("GONE", "Export retention has ended", 410);
+    if (result.kind === "notFound")
+      return jsonError("NOT_FOUND", "Export not found", 404);
+    return new Response(result.bytes, {
+      status: 200,
+      headers: {
+        "content-type": "application/zip",
+        "content-disposition": `attachment; filename="${result.fileName}"`,
+      },
+    });
+  });
+  app.on(["GET", "POST"], "/api/admin/legacy-page-migration", async (c) => {
+    if (dependencies.legacyPageMigrationEnabled !== "true")
+      return jsonError("NOT_FOUND", "Not found", 404);
+    const a = await auth(c.req.raw);
+    if (a.response) return a.response;
+    if (!a.identity.user.isSuperAdmin)
+      return jsonError("FORBIDDEN", "Owner required", 403);
+    if (!dependencies.legacyPageTenantLinks || !dependencies.legacyPageStorage)
+      throw new Error("Legacy page migration dependencies are not configured");
+    const input = await bodyOf(c.req.raw);
+    const dependenciesForMigration = {
+      importRuns: {
+        listPageTenantLinks: async () =>
+          dependencies.legacyPageTenantLinks?.listPageTenantLinks
+            ? dependencies.legacyPageTenantLinks.listPageTenantLinks()
+            : (dependencies.legacyPageTenantLinks?.links ?? []),
+      },
+      storage: dependencies.legacyPageStorage,
+    };
+    const planned = await migrateLegacyImportedPages(dependenciesForMigration);
+    if (input.execute !== true)
+      return c.json({
+        plannedMoves: planned.plannedMoves,
+        unresolved: planned.unresolved,
+        deletedUnresolvedKeys: [],
+        ignoredUnresolvedKeys: [],
+        failureCount: 0,
+      });
+    const deleteUnresolvedKeys = Array.isArray(input.deleteUnresolvedKeys)
+      ? input.deleteUnresolvedKeys.filter(
+          (key): key is string => typeof key === "string",
+        )
+      : [];
+    try {
+      const executed = await migrateLegacyImportedPages(
+        dependenciesForMigration,
+        { execution: "execute", deleteUnresolvedKeys },
+      );
+      return c.json({
+        plannedMoves: executed.plannedMoves,
+        unresolved: executed.unresolved,
+        deletedUnresolvedKeys: executed.deletedUnresolvedKeys,
+        ignoredUnresolvedKeys: executed.ignoredUnresolvedKeys,
+        failureCount: 0,
+      });
+    } catch (error) {
+      const failureCount =
+        error instanceof AggregateError ? error.errors.length : 1;
+      return c.json(
+        {
+          plannedMoves: planned.plannedMoves,
+          unresolved: planned.unresolved,
+          deletedUnresolvedKeys: [],
+          ignoredUnresolvedKeys: [],
+          failureCount,
+        },
+        500,
+      );
+    }
   });
   app.post("/api/invitations/:token/accept", async (c) => {
     if (dependencies.entryRateLimit) {
@@ -1500,6 +1680,7 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         name: String(input.name ?? ""),
         suspended: false,
         monthlyAiCapUsdMicros: 50_000_000,
+        contractEndedAt: null,
       };
       await dependencies.tenants.save(tenant);
       await dependencies.auditLogs.save({

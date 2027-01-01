@@ -3,6 +3,17 @@ import type { OidcJwkSet } from "../usecase/adapter-interface/oidc/OidcProviderP
 import { verifyIdToken } from "./verifyIdToken";
 
 const encoder = new TextEncoder();
+// Generated once at load so that the RSA key generation is not counted against each test.
+const keyPair = await crypto.subtle.generateKey(
+  {
+    name: "RSASSA-PKCS1-v1_5",
+    modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]),
+    hash: "SHA-256",
+  },
+  true,
+  ["sign", "verify"],
+);
 const base64url = (value: ArrayBuffer | Uint8Array | string) => {
   const bytes =
     typeof value === "string" ? encoder.encode(value) : new Uint8Array(value);
@@ -16,16 +27,6 @@ const base64url = (value: ArrayBuffer | Uint8Array | string) => {
 
 describe("verifyIdToken", () => {
   it("accepts a signed RS256 token and lowercases its email", async () => {
-    const keyPair = await crypto.subtle.generateKey(
-      {
-        name: "RSASSA-PKCS1-v1_5",
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: "SHA-256",
-      },
-      true,
-      ["sign", "verify"],
-    );
     const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
     const jwks: OidcJwkSet = { keys: [{ ...jwk, kid: "key-1" }] };
     const header = base64url(JSON.stringify({ alg: "RS256", kid: "key-1" }));
@@ -85,16 +86,6 @@ describe("verifyIdToken", () => {
   });
 
   it("uses the only key when kid is absent and rejects ambiguous key sets", async () => {
-    const keyPair = await crypto.subtle.generateKey(
-      {
-        name: "RSASSA-PKCS1-v1_5",
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: "SHA-256",
-      },
-      true,
-      ["sign", "verify"],
-    );
     const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
     const header = base64url('{"alg":"RS256"}');
     const payload = base64url(
