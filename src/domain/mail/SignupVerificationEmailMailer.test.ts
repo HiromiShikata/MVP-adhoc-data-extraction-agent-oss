@@ -16,16 +16,15 @@ const sender = (result: EmailSendResult) => {
 describe("SignupVerificationEmailMailer", () => {
   const message = {
     email: "new.user@example.invalid",
-    token: "token a/b+c",
+    code: "048213",
     expiresAt: "2026-01-02T00:00:00.000Z",
   };
 
-  it("sends the verification link built from the public base URL", async () => {
+  it("sends the six-digit code and the expiry time", async () => {
     const { emailSender, sent } = sender({ status: "sent", messageId: "m-1" });
     const mailer = new SignupVerificationEmailMailer({
       emailSender,
       from: "noreply.test@example.invalid",
-      publicBaseUrl: "https://app.example.invalid",
     });
 
     await mailer.sendVerificationEmail(message);
@@ -35,9 +34,8 @@ describe("SignupVerificationEmailMailer", () => {
       from: "noreply.test@example.invalid",
       to: "new.user@example.invalid",
     });
-    expect(sent[0].textBody).toContain(
-      "https://app.example.invalid/signup/verify-email?token=token%20a%2Fb%2Bc",
-    );
+    expect(sent[0].textBody).toContain("048213");
+    expect(sent[0].textBody).not.toContain("https://");
     expect(sent[0].textBody).toContain("2026-01-02T00:00:00.000Z");
   });
 
@@ -46,7 +44,6 @@ describe("SignupVerificationEmailMailer", () => {
     const mailer = new SignupVerificationEmailMailer({
       emailSender,
       from: "noreply.test@example.invalid",
-      publicBaseUrl: "https://app.example.invalid",
     });
 
     await expect(mailer.sendVerificationEmail(message)).rejects.toThrow(

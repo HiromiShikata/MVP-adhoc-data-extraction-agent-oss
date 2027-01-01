@@ -27,6 +27,53 @@ const signingHeader = async (
 };
 
 describe("StripePaymentGateway", () => {
+  it("reads the JPY unit amount of the Checkout price with a GET request", async () => {
+    const urls: string[] = [];
+    const methods: string[] = [];
+    const gateway = new StripePaymentGateway(
+      {
+        apiBaseUrl: "https://api.stripe.com",
+        secretKey: "sk_test_key",
+        priceId: "price_123",
+        taxRateId: "txr_test",
+        webhookSecret: "whsec_secret",
+      },
+      async (input, init) => {
+        urls.push(String(input));
+        methods.push(String(init?.method));
+        return response({ currency: "jpy", unit_amount: 33000 });
+      },
+    );
+
+    expect(await gateway.retrievePriceAmountJpyIncludingTax()).toBe(33000);
+    expect(urls).toEqual(["https://api.stripe.com/v1/prices/price_123"]);
+    expect(methods).toEqual(["GET"]);
+  });
+
+  it.each([
+    {
+      name: "a non-JPY currency",
+      body: { currency: "usd", unit_amount: 33000 },
+    },
+    { name: "a missing amount", body: { currency: "jpy" } },
+    { name: "a zero amount", body: { currency: "jpy", unit_amount: 0 } },
+  ])("throws for $name", async ({ body }) => {
+    const gateway = new StripePaymentGateway(
+      {
+        apiBaseUrl: "https://api.stripe.com",
+        secretKey: "sk_test_key",
+        priceId: "price_123",
+        taxRateId: "txr_test",
+        webhookSecret: "whsec_secret",
+      },
+      async () => response(body),
+    );
+
+    await expect(
+      gateway.retrievePriceAmountJpyIncludingTax(),
+    ).rejects.toThrow();
+  });
+
   it("sends the pinned API version on every Stripe request", async () => {
     const requests: RequestInit[] = [];
     const gateway = new StripePaymentGateway(

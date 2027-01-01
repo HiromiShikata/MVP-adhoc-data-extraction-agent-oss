@@ -97,6 +97,40 @@ export class StripePaymentGateway implements PaymentGateway {
         `Stripe request failed with status ${response.status}`,
       );
   }
+  // The price that Checkout charges. Its unit_amount is the tax-inclusive
+  // amount in JPY, which is a zero-decimal currency.
+  async retrievePriceAmountJpyIncludingTax() {
+    const response = await this.fetcher(
+      `${this.config.apiBaseUrl}/v1/prices/${encodeURIComponent(this.config.priceId)}`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${this.config.secretKey}`,
+          "Stripe-Version": stripeApiVersion,
+        },
+      },
+    );
+    if (!response.ok)
+      throw new StripePaymentGatewayError(
+        response.status,
+        `Stripe request failed with status ${response.status}`,
+      );
+    const price = (await response.json()) as {
+      unit_amount?: unknown;
+      currency?: unknown;
+    };
+    if (
+      price.currency !== "jpy" ||
+      typeof price.unit_amount !== "number" ||
+      !Number.isSafeInteger(price.unit_amount) ||
+      price.unit_amount <= 0
+    )
+      throw new StripePaymentGatewayError(
+        200,
+        "Stripe price is not a positive JPY amount",
+      );
+    return price.unit_amount;
+  }
   async retrieveSubscriptionPaidThroughIso(stripeSubscriptionId: string) {
     const subscription = await this.get(
       `/v1/subscriptions/${encodeURIComponent(stripeSubscriptionId)}`,

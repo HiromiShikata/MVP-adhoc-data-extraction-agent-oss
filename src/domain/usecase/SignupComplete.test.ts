@@ -78,15 +78,57 @@ describe("completeSignup", () => {
         })(),
         currentTermsVersion: "v1",
         monthlyAiCapUsdMicros: 20_000_000,
+        passwordHasher: {
+          hashPassword: async (value: string) => `hashed:${value}`,
+        },
       },
       {
         signupId: "signup-1",
         ownerName: "Owner",
+        password: "correct-horse-battery",
         termsVersion: testCase.termsVersion,
         termsAgreed: testCase.termsAgreed,
       },
     );
     expect(result).toEqual({ ok: false, reason: testCase.expected });
+    expect(tenants).toEqual([]);
+    expect(users).toEqual([]);
+  });
+
+  it("rejects a password shorter than 8 characters without creating tenant or user", async () => {
+    const tenants: unknown[] = [];
+    const users: unknown[] = [];
+    const result = await completeSignup(
+      {
+        signups: {
+          findById: async () => ({
+            id: "signup-1",
+            email: "owner@example.com",
+            verifiedAt: "2026-01-03T11:00:00.000Z",
+            completedAt: null,
+          }),
+          markCompleted: async () => true,
+        },
+        tenants: { save: async (record: unknown) => tenants.push(record) },
+        users: {
+          findByEmail: async () => null,
+          save: async (record: unknown) => users.push(record),
+        },
+        clock,
+        newId: () => "id",
+        currentTermsVersion: "v1",
+        monthlyAiCapUsdMicros: 20_000_000,
+        passwordHasher: { hashPassword: async (value: string) => value },
+      },
+      {
+        signupId: "signup-1",
+        ownerName: "Owner",
+        password: "short",
+        termsVersion: "v1",
+        termsAgreed: true,
+      },
+    );
+    expect(result).toEqual({ ok: false, reason: "password_length_invalid" });
     expect(tenants).toEqual([]);
     expect(users).toEqual([]);
   });
@@ -124,10 +166,14 @@ describe("completeSignup", () => {
         })(),
         currentTermsVersion: "v1",
         monthlyAiCapUsdMicros: 20_000_000,
+        passwordHasher: {
+          hashPassword: async (value: string) => `hashed:${value}`,
+        },
       },
       {
         signupId: "signup-1",
         ownerName: "Owner",
+        password: "correct-horse-battery",
         termsVersion: "v1",
         termsAgreed: true,
       },
@@ -148,6 +194,7 @@ describe("completeSignup", () => {
         tenantId: "id-1",
         email: "owner@example.com",
         displayName: "Owner",
+        passwordHash: "hashed:correct-horse-battery",
         role: "Owner",
       }),
     ]);

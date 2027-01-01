@@ -5,19 +5,12 @@ import type {
 
 export class D1SignupRepository implements SignupRepository {
   constructor(private readonly database: D1Database) {}
-  private async tokenHash(token: string) {
-    return Array.from(
-      new Uint8Array(
-        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)),
-      ),
-      (byte) => byte.toString(16).padStart(2, "0"),
-    ).join("");
-  }
   private map(row: Record<string, unknown>): SignupRecord {
     return {
       id: String(row.id),
       email: String(row.email),
-      tokenHash: String(row.token_hash),
+      codeHash: String(row.code_hash),
+      failedAttempts: Number(row.failed_attempts),
       expiresAt: String(row.expires_at),
       verifiedAt: row.verified_at as string | null,
       completedAt: row.completed_at as string | null,
@@ -26,12 +19,13 @@ export class D1SignupRepository implements SignupRepository {
   async save(record: SignupRecord) {
     await this.database
       .prepare(
-        "INSERT INTO signups (id,email,token_hash,expires_at,verified_at,completed_at,created_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email,token_hash=excluded.token_hash,expires_at=excluded.expires_at,verified_at=excluded.verified_at,completed_at=excluded.completed_at",
+        "INSERT INTO signups (id,email,code_hash,failed_attempts,expires_at,verified_at,completed_at,created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email,code_hash=excluded.code_hash,failed_attempts=excluded.failed_attempts,expires_at=excluded.expires_at,verified_at=excluded.verified_at,completed_at=excluded.completed_at",
       )
       .bind(
         record.id,
         record.email,
-        record.tokenHash,
+        record.codeHash,
+        record.failedAttempts,
         record.expiresAt,
         record.verifiedAt,
         record.completedAt,
@@ -39,20 +33,21 @@ export class D1SignupRepository implements SignupRepository {
       )
       .run();
   }
-  async findByTokenHash(tokenHash: string) {
-    const hashedToken = await this.tokenHash(tokenHash);
-    const row = await this.database
-      .prepare("SELECT * FROM signups WHERE token_hash=?")
-      .bind(hashedToken)
-      .first<Record<string, unknown>>();
-    return row ? this.map(row) : null;
-  }
   async findById(id: string) {
     const row = await this.database
       .prepare("SELECT * FROM signups WHERE id=?")
       .bind(id)
       .first<Record<string, unknown>>();
     return row ? this.map(row) : null;
+  }
+  async incrementFailedAttempts(id: string) {
+    const row = await this.database
+      .prepare(
+        "UPDATE signups SET failed_attempts=failed_attempts+1 WHERE id=? RETURNING failed_attempts",
+      )
+      .bind(id)
+      .first<{ failed_attempts: number }>();
+    return row ? Number(row.failed_attempts) : 0;
   }
   async markVerified(id: string, verifiedAt: string) {
     await this.database

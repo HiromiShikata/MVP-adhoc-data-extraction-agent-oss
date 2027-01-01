@@ -62,7 +62,6 @@ type Environment = {
   STRIPE_TAX_RATE_ID?: string;
   PUBLIC_BASE_URL?: string;
   BILLING_ENABLED?: string;
-  SUBSCRIPTION_PRICE_MONTHLY_JPY_INCLUDING_TAX?: string;
   PRODUCT_NAME?: string;
   MONTHLY_AI_COST_LIMIT_USD?: string;
   TERMS_VERSION?: string;
@@ -71,8 +70,6 @@ const billingSettingsFrom = (environment: Environment) => {
   const settings = resolveBillingSettings(environment);
   return {
     productName: settings.productName,
-    subscriptionPriceMonthlyJpyIncludingTax:
-      settings.subscriptionPriceMonthlyJpyIncludingTax,
     monthlyAiCostLimitUsd: settings.monthlyAiCostLimitUsd,
   };
 };
@@ -140,12 +137,11 @@ export const dependencies = (environment: Environment) => ({
   publicBaseUrl: environment.PUBLIC_BASE_URL,
   currentTermsVersion: environment.TERMS_VERSION,
   ...billingSettingsFrom(environment),
-  ...(environment.MAIL_FROM && environment.PUBLIC_BASE_URL
+  ...(environment.MAIL_FROM
     ? {
         signupMailer: new SignupVerificationEmailMailer({
           emailSender: emailSenderFrom(environment),
           from: environment.MAIL_FROM,
-          publicBaseUrl: environment.PUBLIC_BASE_URL,
         }),
       }
     : {}),

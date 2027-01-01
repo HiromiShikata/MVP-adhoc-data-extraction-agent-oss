@@ -1,6 +1,6 @@
 export type SignupVerificationMessage = {
   email: string;
-  token: string;
+  code: string;
   expiresAt: string;
 };
 

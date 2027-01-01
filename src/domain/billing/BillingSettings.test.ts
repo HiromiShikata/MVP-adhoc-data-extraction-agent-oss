@@ -14,7 +14,6 @@ describe("resolveBillingSettings", () => {
         input: {},
         expected: {
           productName: "データ抽出エージェント",
-          subscriptionPriceMonthlyJpyIncludingTax: 33000,
           monthlyAiCostLimitUsd: 20,
         },
       },
@@ -22,12 +21,10 @@ describe("resolveBillingSettings", () => {
         name: "given values",
         input: {
           PRODUCT_NAME: "Sample product",
-          SUBSCRIPTION_PRICE_MONTHLY_JPY_INCLUDING_TAX: "55000",
           MONTHLY_AI_COST_LIMIT_USD: "40",
         },
         expected: {
           productName: "Sample product",
-          subscriptionPriceMonthlyJpyIncludingTax: 55000,
           monthlyAiCostLimitUsd: 40,
         },
       },

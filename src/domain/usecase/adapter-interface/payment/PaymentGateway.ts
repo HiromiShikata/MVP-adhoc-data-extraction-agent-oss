@@ -6,6 +6,7 @@ export interface PaymentGateway {
     successUrl: string;
     cancelUrl: string;
   }): Promise<string>;
+  retrievePriceAmountJpyIncludingTax(): Promise<number>;
   retrieveSubscriptionPaidThroughIso(
     stripeSubscriptionId: string,
   ): Promise<string>;

@@ -393,9 +393,9 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         signups: dependencies.signups,
         mailer: dependencies.signupMailer,
         clock: () => new Date(now()),
-        newToken: () => dependencies.tokens.next(),
+        newId: () => dependencies.ids.next(),
       },
-      { email: String(input.email ?? "") },
+      { email: String(input.email ?? "").trim() },
     );
     return result.ok
       ? c.json(result)
@@ -410,10 +410,14 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         signups: dependencies.signups,
         clock: () => new Date(now()),
       },
-      { token: String(input.token ?? "") },
+      {
+        signupId: String(input.signupId ?? ""),
+        code: String(input.code ?? ""),
+      },
     );
-    return result.ok
-      ? c.json(result)
+    if (result.ok) return c.json(result);
+    return result.reason === "too_many_attempts"
+      ? jsonError("TOO_MANY_ATTEMPTS", "Too many wrong codes", 429)
       : jsonError(
           result.reason.toUpperCase(),
           "Signup verification failed",
@@ -441,38 +445,46 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         monthlyAiCapUsdMicros: Math.round(
           dependencies.monthlyAiCostLimitUsd * 1_000_000,
         ),
+        passwordHasher: dependencies.passwordHasher,
       },
       {
         signupId: String(input.signupId ?? ""),
         ownerName: String(input.ownerName ?? ""),
+        password: typeof input.password === "string" ? input.password : "",
         termsVersion: String(input.termsVersion ?? ""),
         termsAgreed: input.termsAgreed === true,
       },
     );
-    return result.ok
-      ? c.json(result)
+    if (result.ok) return c.json(result);
+    return result.reason === "password_length_invalid"
+      ? jsonError("PASSWORD_LENGTH_INVALID", "Password length is invalid", 400)
       : jsonError(
           result.reason.toUpperCase(),
           "Signup cannot be completed",
           409,
         );
   });
-  app.get("/api/subscription/confirmation", (c) => {
+  app.get("/api/subscription/confirmation", async (c) => {
     if (!dependencies.billingEnabled)
       return jsonError("NOT_FOUND", "Not found", 404);
-    const rawPrice = dependencies.subscriptionPriceMonthlyJpyIncludingTax;
-    const price =
-      typeof rawPrice === "number"
-        ? rawPrice
-        : typeof rawPrice === "string" && /^[1-9][0-9]*$/.test(rawPrice)
-          ? Number(rawPrice)
-          : Number.NaN;
-    if (!Number.isSafeInteger(price) || price <= 0)
+    if (dependencies.monthlyAiCostLimitUsd === null)
       return jsonError(
-        "SUBSCRIPTION_PRICE_NOT_CONFIGURED",
-        "Subscription price is not configured",
+        "MONTHLY_AI_COST_LIMIT_NOT_CONFIGURED",
+        "MONTHLY_AI_COST_LIMIT_USD is not configured",
         500,
       );
+    // The price is read from the Stripe price that Checkout charges, so the
+    // amount shown on the confirmation screen is the amount billed.
+    let price: number;
+    try {
+      price = await dependencies.payment.retrievePriceAmountJpyIncludingTax();
+    } catch {
+      return jsonError(
+        "SUBSCRIPTION_PRICE_UNAVAILABLE",
+        "Subscription price could not be read from the payment provider",
+        503,
+      );
+    }
     return c.json(
       viewSubscriptionConfirmation({
         productName: dependencies.productName,

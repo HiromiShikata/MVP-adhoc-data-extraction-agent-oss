@@ -3,6 +3,15 @@ import { startSignup } from "./SignupStart";
 
 const clock = () => new Date("2026-01-01T12:00:00.000Z");
 
+const sha256Hex = async (value: string) =>
+  Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
+    ),
+  )
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+
 describe("startSignup", () => {
   it.each([
     { email: "", name: "empty email" },
@@ -20,7 +29,7 @@ describe("startSignup", () => {
           sendVerificationEmail: async (message: unknown) => sent.push(message),
         },
         clock,
-        newToken: () => "token",
+        newId: () => "signup-1",
       },
       { email },
     );
@@ -30,10 +39,9 @@ describe("startSignup", () => {
     expect(sent).toEqual([]);
   });
 
-  it("stores only the SHA-256 token hash, expires after 24 hours, and mails the token", async () => {
+  it("stores only the SHA-256 hash of a six-digit code, expires after 30 minutes, and mails the code", async () => {
     const saved: Record<string, unknown>[] = [];
     const sent: Record<string, unknown>[] = [];
-    const token = "verification-token";
 
     const result = await startSignup(
       {
@@ -45,34 +53,34 @@ describe("startSignup", () => {
             sent.push(message),
         },
         clock,
-        newToken: () => token,
+        newId: () => "signup-1",
       },
       { email: "owner@example.com" },
     );
-    const expectedHash = Array.from(
-      new Uint8Array(
-        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)),
-      ),
-    )
-      .map((byte) => byte.toString(16).padStart(2, "0"))
-      .join("");
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({
+      ok: true,
+      signupId: "signup-1",
+      expiresAt: "2026-01-01T12:30:00.000Z",
+    });
+    expect(sent).toHaveLength(1);
+    const code = String(sent[0]?.code);
+    expect(code).toMatch(/^[0-9]{6}$/);
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({
+      id: "signup-1",
       email: "owner@example.com",
-      tokenHash: expectedHash,
-      expiresAt: "2026-01-02T12:00:00.000Z",
+      codeHash: await sha256Hex(code),
+      failedAttempts: 0,
+      expiresAt: "2026-01-01T12:30:00.000Z",
       verifiedAt: null,
       completedAt: null,
     });
-    expect(saved[0]).not.toHaveProperty("token", token);
-    expect(sent).toEqual([
-      {
-        email: "owner@example.com",
-        token,
-        expiresAt: "2026-01-02T12:00:00.000Z",
-      },
-    ]);
+    expect(saved[0]).not.toHaveProperty("code");
+    expect(sent[0]).toEqual({
+      email: "owner@example.com",
+      code,
+      expiresAt: "2026-01-01T12:30:00.000Z",
+    });
   });
 });

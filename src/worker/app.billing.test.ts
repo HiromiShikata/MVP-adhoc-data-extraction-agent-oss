@@ -69,6 +69,12 @@ class FakePaymentGateway implements PaymentGateway {
   async createPortalUrl() {
     return "https://billing.stripe.test/portal";
   }
+  priceAmountJpyIncludingTax: number | Error = 33000;
+  async retrievePriceAmountJpyIncludingTax() {
+    if (this.priceAmountJpyIncludingTax instanceof Error)
+      throw this.priceAmountJpyIncludingTax;
+    return this.priceAmountJpyIncludingTax;
+  }
   async retrieveSubscriptionPaidThroughIso() {
     return "2026-02-01T00:00:00.000Z";
   }
@@ -146,12 +152,21 @@ const appFor = (dependencies: Awaited<ReturnType<typeof makeDependencies>>) =>
     dependencies as unknown as Parameters<typeof createWorkerApp>[0],
   );
 
+const signupCodeHash = async (code: string) =>
+  Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)),
+    ),
+    (byte) => byte.toString(16).padStart(2, "0"),
+  ).join("");
+
 const signupDependencies = async () => {
   const dependencies = await makeDependencies();
   const records: Array<{
     id: string;
     email: string;
-    tokenHash: string;
+    codeHash: string;
+    failedAttempts: number;
     expiresAt: string;
     verifiedAt: string | null;
     completedAt: string | null;
@@ -163,15 +178,18 @@ const signupDependencies = async () => {
     async save(record: (typeof records)[number]) {
       records.push(record);
     },
-    async findByTokenHash(tokenHash: string) {
-      return records.find((record) => record.tokenHash === tokenHash) ?? null;
+    async findById(id: string) {
+      return records.find((record) => record.id === id) ?? null;
+    },
+    async incrementFailedAttempts(id: string) {
+      const record = records.find((item) => item.id === id);
+      if (!record) return 0;
+      record.failedAttempts += 1;
+      return record.failedAttempts;
     },
     async markVerified(id: string, verifiedAt: string) {
       const record = records.find((item) => item.id === id);
       if (record) record.verifiedAt = verifiedAt;
-    },
-    async findById(id: string) {
-      return records.find((record) => record.id === id) ?? null;
     },
     async markCompleted(id: string, completedAt: string) {
       const record = records.find((item) => item.id === id);
@@ -190,9 +208,8 @@ const signupDependencies = async () => {
     signups,
     mailer,
     signupMailer: mailer,
-    signupIds: { next: () => `signup-${++nextId}` },
+    ids: { next: () => `signup-${++nextId}` },
     currentTermsVersion: "v1",
-    subscriptionPriceMonthlyJpyIncludingTax: 11000,
   });
 };
 
@@ -207,7 +224,7 @@ const ownerCookie = async (
 };
 
 describe("billing worker routes", () => {
-  it("starts signup with billing enabled and rejects an invalid email", async () => {
+  it("starts signup with billing enabled, sends a six-digit code, and rejects an invalid email", async () => {
     const dependencies = await signupDependencies();
     dependencies.billingEnabled = true;
     const valid = await requestJson(appFor(dependencies), "/api/signup", {
@@ -218,28 +235,37 @@ describe("billing worker routes", () => {
       method: "POST",
       body: { email: "invalid-email" },
     });
+    const body = (await valid.json()) as { signupId: string };
 
     expect(valid.status).toBe(200);
-    expect(await valid.json()).toEqual({ ok: true });
+    expect(body).toEqual({
+      ok: true,
+      signupId: "signup-1",
+      expiresAt: expect.any(String),
+    });
+    const sent = dependencies.mailer.sent[0] as { code: string };
+    expect(sent.code).toMatch(/^[0-9]{6}$/);
     expect(invalid.status).toBe(400);
     expect(dependencies.signups.records).toHaveLength(1);
   });
 
-  it("verifies signup email and returns 400 for an expired token", async () => {
+  it("verifies the signup code, counts wrong codes, and rejects an expired code", async () => {
     const dependencies = await signupDependencies();
     dependencies.signups.records.push(
       {
         id: "signup-valid",
         email: "owner@example.com",
-        tokenHash: "token",
-        expiresAt: "2026-01-02T00:00:00.000Z",
+        codeHash: await signupCodeHash("123456"),
+        failedAttempts: 0,
+        expiresAt: "2099-01-02T00:00:00.000Z",
         verifiedAt: null,
         completedAt: null,
       },
       {
         id: "signup-expired",
         email: "expired@example.com",
-        tokenHash: "expired-token",
+        codeHash: await signupCodeHash("123456"),
+        failedAttempts: 0,
         expiresAt: "2025-12-31T00:00:00.000Z",
         verifiedAt: null,
         completedAt: null,
@@ -250,7 +276,7 @@ describe("billing worker routes", () => {
       "/api/signup/verify",
       {
         method: "POST",
-        body: { token: "token" },
+        body: { signupId: "signup-valid", code: "123456" },
       },
     );
     const expired = await requestJson(
@@ -258,7 +284,7 @@ describe("billing worker routes", () => {
       "/api/signup/verify",
       {
         method: "POST",
-        body: { token: "expired-token" },
+        body: { signupId: "signup-expired", code: "123456" },
       },
     );
 
@@ -270,12 +296,36 @@ describe("billing worker routes", () => {
     expect(expired.status).toBe(400);
   });
 
-  it("completes signup and returns 409 when the terms version mismatches", async () => {
+  it("answers 429 after the fifth wrong code", async () => {
+    const dependencies = await signupDependencies();
+    dependencies.signups.records.push({
+      id: "signup-guessed",
+      email: "owner@example.com",
+      codeHash: await signupCodeHash("123456"),
+      failedAttempts: 4,
+      expiresAt: "2099-01-02T00:00:00.000Z",
+      verifiedAt: null,
+      completedAt: null,
+    });
+    const wrong = await requestJson(
+      appFor(dependencies),
+      "/api/signup/verify",
+      {
+        method: "POST",
+        body: { signupId: "signup-guessed", code: "000000" },
+      },
+    );
+
+    expect(wrong.status).toBe(429);
+  });
+
+  it("completes signup with the chosen password and returns 409 when the terms version mismatches", async () => {
     const dependencies = await signupDependencies();
     dependencies.signups.records.push({
       id: "signup-verified",
       email: "owner@example.com",
-      tokenHash: "token",
+      codeHash: await signupCodeHash("123456"),
+      failedAttempts: 0,
       expiresAt: "2026-01-04T00:00:00.000Z",
       verifiedAt: "2026-01-01T00:00:00.000Z",
       completedAt: null,
@@ -288,6 +338,7 @@ describe("billing worker routes", () => {
         body: {
           signupId: "signup-verified",
           ownerName: "Owner",
+          password: "correct-horse-battery",
           termsVersion: "v1",
           termsAgreed: true,
         },
@@ -301,6 +352,7 @@ describe("billing worker routes", () => {
         body: {
           signupId: "signup-verified",
           ownerName: "Owner",
+          password: "correct-horse-battery",
           termsVersion: "v0",
           termsAgreed: true,
         },
@@ -316,28 +368,51 @@ describe("billing worker routes", () => {
     expect(mismatched.status).toBe(409);
   });
 
-  it.each([
-    { name: "unset", value: undefined },
-    { name: "not a positive integer", value: "11000.5" },
-    { name: "zero", value: "0" },
-    { name: "negative", value: "-11000" },
-  ])(
-    "returns 500 when the monthly subscription price is $name",
-    async ({ value }) => {
-      const dependencies = await signupDependencies();
-      dependencies.subscriptionPriceMonthlyJpyIncludingTax = value;
-      const response = await requestJson(
-        appFor(dependencies),
-        "/api/subscription/confirmation",
-      );
-
-      expect(response.status).toBe(500);
-    },
-  );
-
-  it("returns the confirmation view using the configured monthly price", async () => {
+  it("rejects a password shorter than 8 characters with 400 before creating anything", async () => {
     const dependencies = await signupDependencies();
-    dependencies.subscriptionPriceMonthlyJpyIncludingTax = 33000;
+    dependencies.signups.records.push({
+      id: "signup-short",
+      email: "owner@example.com",
+      codeHash: await signupCodeHash("123456"),
+      failedAttempts: 0,
+      expiresAt: "2026-01-04T00:00:00.000Z",
+      verifiedAt: "2026-01-01T00:00:00.000Z",
+      completedAt: null,
+    });
+    const tenantCountBefore = (await dependencies.tenants.list()).length;
+    const response = await requestJson(
+      appFor(dependencies),
+      "/api/signup/complete",
+      {
+        method: "POST",
+        body: {
+          signupId: "signup-short",
+          ownerName: "Owner",
+          password: "short",
+          termsVersion: "v1",
+          termsAgreed: true,
+        },
+      },
+    );
+
+    expect(response.status).toBe(400);
+    expect((await dependencies.tenants.list()).length).toBe(tenantCountBefore);
+  });
+
+  it("returns 503 when the price cannot be read from Stripe", async () => {
+    const dependencies = await signupDependencies();
+    dependencies.payment.priceAmountJpyIncludingTax = new Error("stripe down");
+    const response = await requestJson(
+      appFor(dependencies),
+      "/api/subscription/confirmation",
+    );
+
+    expect(response.status).toBe(503);
+  });
+
+  it("returns the confirmation view using the price of the Stripe price", async () => {
+    const dependencies = await signupDependencies();
+    dependencies.payment.priceAmountJpyIncludingTax = 33000;
     dependencies.productName = "データ抽出エージェント";
     dependencies.monthlyAiCostLimitUsd = 20;
     const response = await requestJson(
@@ -788,7 +863,8 @@ describe("signup entry guards", () => {
     dependencies.signups.records.push({
       id: "signup-existing-email",
       email: owner.email,
-      tokenHash: "token-existing-email",
+      codeHash: "code-hash-existing-email",
+      failedAttempts: 0,
       expiresAt: "2026-01-04T00:00:00.000Z",
       verifiedAt: "2026-01-01T00:00:00.000Z",
       completedAt: null,
@@ -802,6 +878,7 @@ describe("signup entry guards", () => {
         body: {
           signupId: "signup-existing-email",
           ownerName: "Owner",
+          password: "correct-horse-battery",
           termsVersion: "v1",
           termsAgreed: true,
         },

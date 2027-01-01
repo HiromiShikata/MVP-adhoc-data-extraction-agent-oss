@@ -9,16 +9,14 @@ export class SignupVerificationEmailMailer implements SignupVerificationMailer {
     private readonly deps: {
       emailSender: EmailSender;
       from: string;
-      publicBaseUrl: string;
     },
   ) {}
   async sendVerificationEmail(message: SignupVerificationMessage) {
-    const link = `${this.deps.publicBaseUrl}/signup/verify-email?token=${encodeURIComponent(message.token)}`;
     const result = await this.deps.emailSender.send({
       from: this.deps.from,
       to: message.email,
-      subject: "メールアドレスの確認",
-      textBody: `次のリンクを開き、メールアドレスを確認してください。\n${link}\n\nこのリンクは ${message.expiresAt} まで有効です。`,
+      subject: "メールアドレスの確認コード",
+      textBody: `次の 6 桁のコードを入力して、メールアドレスを確認してください。\n\n${message.code}\n\nこのコードは ${message.expiresAt} まで有効です。心当たりがない場合は、このメールを無視してください。`,
     });
     if (result.status === "failed")
       throw new Error(`Signup verification email failed: ${result.reason}`);

@@ -1,6 +1,10 @@
+import type { PasswordHasher } from "../password/passwordHash";
 import type { SignupRepository } from "./adapter-interface/repository/SignupRepository";
 import type { TenantRepository } from "./adapter-interface/repository/TenantRepository";
 import type { UserRepository } from "./adapter-interface/repository/UserRepository";
+
+export const minSignupPasswordLength = 8;
+export const maxSignupPasswordLength = 128;
 
 export const completeSignup = async (
   deps: {
@@ -11,10 +15,12 @@ export const completeSignup = async (
     newId: () => string;
     currentTermsVersion: string;
     monthlyAiCapUsdMicros: number;
+    passwordHasher: Pick<PasswordHasher, "hashPassword">;
   },
   input: {
     signupId: string;
     ownerName: string;
+    password: string;
     termsVersion: string;
     termsAgreed: boolean;
   },
@@ -24,6 +30,11 @@ export const completeSignup = async (
     return { ok: false as const, reason: "signup_not_found" as const };
   if (!signup.verifiedAt)
     return { ok: false as const, reason: "email_not_verified" as const };
+  if (
+    input.password.length < minSignupPasswordLength ||
+    input.password.length > maxSignupPasswordLength
+  )
+    return { ok: false as const, reason: "password_length_invalid" as const };
   if (!input.termsAgreed)
     return { ok: false as const, reason: "terms_not_agreed" as const };
   if (input.termsVersion !== deps.currentTermsVersion)
@@ -54,7 +65,7 @@ export const completeSignup = async (
     tenantId,
     email: signup.email,
     displayName: input.ownerName,
-    passwordHash: null,
+    passwordHash: await deps.passwordHasher.hashPassword(input.password),
     isSuperAdmin: false,
     suspended: false,
     role: "Owner",
