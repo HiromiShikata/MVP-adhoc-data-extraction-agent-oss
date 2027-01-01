@@ -1,5 +1,3 @@
-// Generated from the approved Google Docs texts by a one-off script. Do not edit by hand.
-// Blank tokens in square brackets are filled by fillLegalDocumentBlanks.
 import type { LegalDocumentBlock, LegalDocumentCode } from "./LegalDocument";
 
 export const legalDocumentBlocks: Record<

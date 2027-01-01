@@ -1,7 +1,5 @@
 const isoDatePattern = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-// Returns the configured effective date in YYYY-MM-DD form, or null while the
-// setting is empty or malformed, in which case the legal pages are not served.
 export const legalEffectiveDateOrNull = (
   configuredValue: string | undefined,
 ): string | null => {

@@ -1,5 +1,3 @@
-// The only blanks in the approved texts. Each value below replaces its blank
-// and nothing else in the approved text changes.
 export const effectiveDateBlank = "[施行日]";
 export const externalTransmissionBlank = "[各サービスの外部送信先の一覧]";
 export const supportedEnvironmentBlank = "[各サービスの動作環境]";
