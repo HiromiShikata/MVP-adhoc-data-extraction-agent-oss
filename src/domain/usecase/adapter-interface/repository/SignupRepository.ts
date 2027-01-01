@@ -14,4 +14,5 @@ export interface SignupRepository {
   incrementFailedAttempts(id: string): Promise<number>;
   markVerified(id: string, verifiedAt: string): Promise<void>;
   markCompleted(id: string, completedAt: string): Promise<boolean>;
+  releaseCompletion(id: string, completedAt: string): Promise<void>;
 }

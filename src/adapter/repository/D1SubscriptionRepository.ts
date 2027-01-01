@@ -11,6 +11,7 @@ export class D1SubscriptionRepository implements SubscriptionRepository {
       cancelAtPeriodEnd: Number(row.cancel_at_period_end) === 1,
       paymentFailing: Number(row.payment_failing) === 1,
       contractEndedAtIso: row.contract_ended_at as string | null,
+      billingGrandfathered: Number(row.billing_grandfathered) === 1,
       lastInvoiceEventCreatedIso: row.last_invoice_event_at as string | null,
       lastSubscriptionEventCreatedIso: row.last_subscription_event_at as
         | string
@@ -20,7 +21,7 @@ export class D1SubscriptionRepository implements SubscriptionRepository {
   async findByTenantId(tenantId: string) {
     const row = await this.database
       .prepare(
-        "SELECT t.id AS tenant_id, s.stripe_customer_id, s.stripe_subscription_id, s.paid_through_at, s.cancel_at_period_end, s.payment_failing, s.last_invoice_event_at, s.last_subscription_event_at, t.contract_ended_at FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id=t.id WHERE t.id=?",
+        "SELECT t.id AS tenant_id, s.stripe_customer_id, s.stripe_subscription_id, s.paid_through_at, s.cancel_at_period_end, s.payment_failing, s.last_invoice_event_at, s.last_subscription_event_at, t.contract_ended_at, t.billing_grandfathered FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id=t.id WHERE t.id=?",
       )
       .bind(tenantId)
       .first<Record<string, unknown>>();
@@ -29,7 +30,7 @@ export class D1SubscriptionRepository implements SubscriptionRepository {
   async findByStripeSubscriptionId(id: string) {
     const row = await this.database
       .prepare(
-        "SELECT s.*, t.contract_ended_at FROM subscriptions s JOIN tenants t ON t.id=s.tenant_id WHERE s.stripe_subscription_id=?",
+        "SELECT s.*, t.contract_ended_at, t.billing_grandfathered FROM subscriptions s JOIN tenants t ON t.id=s.tenant_id WHERE s.stripe_subscription_id=?",
       )
       .bind(id)
       .first<Record<string, unknown>>();

@@ -41,7 +41,11 @@ describe("StripePaymentGateway", () => {
       async (input, init) => {
         urls.push(String(input));
         methods.push(String(init?.method));
-        return response({ currency: "jpy", unit_amount: 33000 });
+        return response({
+          currency: "jpy",
+          unit_amount: 33000,
+          tax_behavior: "inclusive",
+        });
       },
     );
 
@@ -57,6 +61,10 @@ describe("StripePaymentGateway", () => {
     },
     { name: "a missing amount", body: { currency: "jpy" } },
     { name: "a zero amount", body: { currency: "jpy", unit_amount: 0 } },
+    {
+      name: "a tax-exclusive price",
+      body: { currency: "jpy", unit_amount: 33000, tax_behavior: "exclusive" },
+    },
   ])("throws for $name", async ({ body }) => {
     const gateway = new StripePaymentGateway(
       {

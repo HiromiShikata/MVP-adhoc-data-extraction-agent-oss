@@ -64,6 +64,7 @@ describe("completeSignup", () => {
         signups: {
           findById: async () => signup,
           markCompleted: async () => !testCase.claimLost,
+          releaseCompletion: async () => undefined,
         },
         tenants: { save: async (record: unknown) => tenants.push(record) },
         users: {
@@ -108,6 +109,7 @@ describe("completeSignup", () => {
             completedAt: null,
           }),
           markCompleted: async () => true,
+          releaseCompletion: async () => undefined,
         },
         tenants: { save: async (record: unknown) => tenants.push(record) },
         users: {
@@ -151,6 +153,7 @@ describe("completeSignup", () => {
             completed.push(id);
             return true;
           },
+          releaseCompletion: async () => undefined,
         },
         tenants: {
           save: async (record: Record<string, unknown>) => tenants.push(record),
@@ -199,5 +202,48 @@ describe("completeSignup", () => {
       }),
     ]);
     expect(completed).toEqual(["signup-1"]);
+  });
+
+  it("releases the completion claim when writing the Owner user fails", async () => {
+    const released: Array<[string, string]> = [];
+    const signup = {
+      id: "signup-1",
+      email: "owner@example.com",
+      verifiedAt: "2026-01-03T11:00:00.000Z",
+      completedAt: null,
+    };
+    await expect(
+      completeSignup(
+        {
+          signups: {
+            findById: async () => signup,
+            markCompleted: async () => true,
+            releaseCompletion: async (id: string, completedAt: string) => {
+              released.push([id, completedAt]);
+            },
+          },
+          tenants: { save: async () => undefined },
+          users: {
+            findByEmail: async () => null,
+            save: async () => {
+              throw new Error("write failed");
+            },
+          },
+          clock,
+          newId: () => "id",
+          currentTermsVersion: "v1",
+          monthlyAiCapUsdMicros: 20_000_000,
+          passwordHasher: { hashPassword: async (value: string) => value },
+        },
+        {
+          signupId: "signup-1",
+          ownerName: "Owner",
+          password: "long-enough-password",
+          termsVersion: "v1",
+          termsAgreed: true,
+        },
+      ),
+    ).rejects.toThrow("write failed");
+    expect(released).toEqual([["signup-1", "2026-01-03T12:00:00.000Z"]]);
   });
 });

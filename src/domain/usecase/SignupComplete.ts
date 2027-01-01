@@ -8,7 +8,10 @@ export const maxSignupPasswordLength = 128;
 
 export const completeSignup = async (
   deps: {
-    signups: Pick<SignupRepository, "findById" | "markCompleted">;
+    signups: Pick<
+      SignupRepository,
+      "findById" | "markCompleted" | "releaseCompletion"
+    >;
     tenants: Pick<TenantRepository, "save">;
     users: Pick<UserRepository, "findByEmail" | "save">;
     clock: () => Date;
@@ -52,23 +55,28 @@ export const completeSignup = async (
     return { ok: false as const, reason: "already_completed" as const };
   const tenantId = deps.newId();
   const ownerUserId = deps.newId();
-  await deps.tenants.save({
-    id: tenantId,
-    name: input.ownerName,
-    suspended: false,
-    monthlyAiCapUsdMicros: deps.monthlyAiCapUsdMicros,
-    agreedTermsVersion: input.termsVersion,
-    termsAgreedAt,
-  });
-  await deps.users.save({
-    id: ownerUserId,
-    tenantId,
-    email: signup.email,
-    displayName: input.ownerName,
-    passwordHash: await deps.passwordHasher.hashPassword(input.password),
-    isSuperAdmin: false,
-    suspended: false,
-    role: "Owner",
-  });
+  try {
+    await deps.tenants.save({
+      id: tenantId,
+      name: input.ownerName,
+      suspended: false,
+      monthlyAiCapUsdMicros: deps.monthlyAiCapUsdMicros,
+      agreedTermsVersion: input.termsVersion,
+      termsAgreedAt,
+    });
+    await deps.users.save({
+      id: ownerUserId,
+      tenantId,
+      email: signup.email,
+      displayName: input.ownerName,
+      passwordHash: await deps.passwordHasher.hashPassword(input.password),
+      isSuperAdmin: false,
+      suspended: false,
+      role: "Owner",
+    });
+  } catch (error) {
+    await deps.signups.releaseCompletion(input.signupId, termsAgreedAt);
+    throw error;
+  }
   return { ok: true as const, tenantId, ownerUserId };
 };

@@ -6,6 +6,7 @@ export type SubscriptionRecord = {
   cancelAtPeriodEnd: boolean;
   paymentFailing: boolean;
   contractEndedAtIso: string | null;
+  billingGrandfathered?: boolean;
   lastInvoiceEventCreatedIso: string | null;
   lastSubscriptionEventCreatedIso: string | null;
 };
@@ -21,6 +22,7 @@ export const judgeTenantUsageAccess = (input: {
 }): { allowed: true } | { allowed: false; reason: TenantUsageDenial } => {
   if (input.operation === "billing" || input.operation === "export")
     return { allowed: true };
+  if (input.record.billingGrandfathered) return { allowed: true };
   if (input.record.contractEndedAtIso)
     return { allowed: false, reason: "contract_ended" };
   if (input.record.paymentFailing)

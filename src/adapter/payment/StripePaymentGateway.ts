@@ -116,9 +116,11 @@ export class StripePaymentGateway implements PaymentGateway {
     const price = (await response.json()) as {
       unit_amount?: unknown;
       currency?: unknown;
+      tax_behavior?: unknown;
     };
     if (
       price.currency !== "jpy" ||
+      price.tax_behavior !== "inclusive" ||
       typeof price.unit_amount !== "number" ||
       !Number.isSafeInteger(price.unit_amount) ||
       price.unit_amount <= 0

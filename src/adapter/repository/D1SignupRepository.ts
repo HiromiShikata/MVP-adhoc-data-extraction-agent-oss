@@ -64,4 +64,12 @@ export class D1SignupRepository implements SignupRepository {
       .run();
     return result.meta.changes === 1;
   }
+  async releaseCompletion(id: string, completedAt: string) {
+    await this.database
+      .prepare(
+        "UPDATE signups SET completed_at=NULL WHERE id=? AND completed_at=?",
+      )
+      .bind(id, completedAt)
+      .run();
+  }
 }

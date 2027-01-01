@@ -197,6 +197,10 @@ const signupDependencies = async () => {
       record.completedAt = completedAt;
       return true;
     },
+    async releaseCompletion(id: string, completedAt: string) {
+      const record = records.find((item) => item.id === id);
+      if (record?.completedAt === completedAt) record.completedAt = null;
+    },
   };
   const mailer = {
     sent,

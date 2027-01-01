@@ -19,6 +19,16 @@ const record = (
 });
 
 describe("judgeTenantUsageAccess", () => {
+  it("keeps a tenant that existed before billing was enabled usable without a subscription", () => {
+    expect(
+      judgeTenantUsageAccess({
+        record: record({ paidThroughIso: null, billingGrandfathered: true }),
+        nowIso: "2026-01-03T12:00:00.000Z",
+        operation: "other",
+      }),
+    ).toEqual({ allowed: true });
+  });
+
   it("applies the complete access table", () => {
     const cases: {
       name: string;
