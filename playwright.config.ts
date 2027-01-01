@@ -29,13 +29,11 @@ export default defineConfig({
       testIgnore: [realAiSpec, storybookSpec],
     },
     {
-      // Run by hand against a deployed environment. Not part of `npm run e2e`.
       name: "real-ai",
       outputDir: "test-results/real-ai",
       testMatch: [realAiSpec],
     },
     {
-      // Run by the storybook job in CI against a static Storybook build. Not part of `npm run e2e`.
       name: "storybook",
       outputDir: "test-results/storybook",
       testMatch: [storybookSpec],

@@ -1,6 +1,3 @@
-// Fixed-answer stand-in for the Workers AI binding. Used only by the local e2e
-// stacks (see worker-entry.ts). It is never referenced from wrangler.toml, so
-// no deployed environment can reach it.
 type ChatMessage = {
   role: string;
   content?: string | null;

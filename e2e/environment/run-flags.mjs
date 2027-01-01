@@ -49,7 +49,6 @@ const writeE2eWranglerConfig = () => {
   if (withoutAi === source) {
     throw new Error("wrangler.toml has no top-level [ai] table to remove");
   }
-  // The local stacks use the fixed-answer AI in e2e/environment/worker-entry.ts. The real entry stays in wrangler.toml.
   const config = withoutAi.replace(
     'main = "src/worker/index.ts"',
     'main = "e2e/environment/worker-entry.ts"',

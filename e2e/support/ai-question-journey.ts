@@ -1,9 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { createOwnerWithImportedStore } from "./owner-with-store";
 
-// The AI-backed steps of the SuperAdmin question journey. The CI spec runs it
-// against the fixed-answer AI; the real-AI spec runs it against a deployed
-// environment. The steps are the same in both.
 export const runAiQuestionJourney = async (page: Page): Promise<void> => {
   await createOwnerWithImportedStore(page);
   await page.getByRole("link", { name: "新規依頼" }).click();
