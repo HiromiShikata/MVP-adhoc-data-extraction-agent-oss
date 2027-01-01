@@ -12,9 +12,9 @@ type Me = {
 const menu = [
   ["依頼一覧", "/requests"],
   ["新規依頼", "/requests/new"],
-  ["整備の依頼", "/spot-support"],
-  ["データ源", "/sources"],
-  ["ルールと用語", "/rules"],
+  ["整備の依頼", "/spot-support", "spot-support.handle"],
+  ["データ源", "/sources", "data-sources.manage"],
+  ["ルールと用語", "/rules", "rules-and-terms.manage"],
 ] as const;
 const settingsMenu = [
   ["ユーザー", "/settings/users", "users.manage"],
@@ -63,17 +63,24 @@ export const Layout = ({ me, children }: { me: Me; children: ReactNode }) => {
       </header>
       <aside className={open ? "sidebar open" : "sidebar"}>
         {tenantSelected &&
-          menu.map(([label, path]) => (
-            <Link
-              className={linkClass(path)}
-              key={path}
-              to={path}
-              onClick={() => setOpen(false)}
-            >
-              <i>•</i>
-              {label}
-            </Link>
-          ))}
+          menu
+            .filter(
+              ([, , permission]) =>
+                !permission ||
+                me.isSuperAdmin ||
+                me.permissions.some((item) => item.code === permission),
+            )
+            .map(([label, path]) => (
+              <Link
+                className={linkClass(path)}
+                key={path}
+                to={path}
+                onClick={() => setOpen(false)}
+              >
+                <i>•</i>
+                {label}
+              </Link>
+            ))}
         {tenantSelected &&
           settingsMenu
             .filter(

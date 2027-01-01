@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createInMemoryD1Database } from "../adapter/sql/InMemoryD1Database.testSupport";
 import { productionPasswordHasher } from "../domain/password/passwordHash";
 import worker, { dependencies } from "./index";
@@ -108,4 +108,91 @@ describe("production composition", () => {
     },
     30_000,
   );
+
+  it("stores a cap notice in the database binding received by the worker", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-02T03:04:05.000Z"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ MessageId: "message-1" }, { status: 200 }),
+      ),
+    );
+    const environment = {
+      DB: await createInMemoryD1Database(),
+      AI: {} as Ai,
+      FILES: {} as R2Bucket,
+      ALLOW_UNLIMITED_ENTRY_FOR_LOCAL_DEVELOPMENT: "true",
+      SES_REGION: "us-east-1",
+      AWS_ACCESS_KEY_ID: "test-access-key",
+      AWS_SECRET_ACCESS_KEY: "test-secret-key",
+      MAIL_FROM: "sender@example.invalid",
+    };
+    const composed = dependencies(environment);
+    await composed.tenants.save({
+      id: "tenant-cap",
+      name: "Cap Tenant",
+      suspended: false,
+      monthlyAiCapUsdMicros: 0,
+      notifyEmail: "cap-notify@example.invalid",
+    });
+    await composed.users.save({
+      id: "owner-cap",
+      tenantId: "tenant-cap",
+      email: "cap-owner@example.invalid",
+      displayName: "Cap Owner",
+      passwordHash:
+        await productionPasswordHasher.hashPassword("correct-password"),
+      isSuperAdmin: false,
+      suspended: false,
+    });
+    await composed.roles.save({
+      id: "role-cap-owner",
+      tenantId: "tenant-cap",
+      name: "Owner",
+      grants: [{ code: "requests.create-and-view", dataSourceId: null }],
+    });
+    await composed.roles.assign("owner-cap", "role-cap-owner");
+
+    const login = await worker.fetch(
+      new Request("https://worker.example/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: "cap-owner@example.invalid",
+          password: "correct-password",
+        }),
+      }),
+      environment as Parameters<typeof worker.fetch>[1],
+    );
+    const cookie = login.headers.get("set-cookie");
+    if (!cookie) throw new Error("login did not set a cookie");
+
+    try {
+      const response = await worker.fetch(
+        new Request("https://worker.example/api/questions", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            cookie: cookie.split(";")[0],
+          },
+          body: JSON.stringify({ text: "Which rows are over the cap?" }),
+        }),
+        environment as Parameters<typeof worker.fetch>[1],
+      );
+
+      expect(response.status).toBe(429);
+      const notices = await environment.DB.prepare(
+        "SELECT tenant_id, month FROM ai_cap_notices",
+      ).all<{ tenant_id: string; month: string }>();
+      expect(notices.results).toHaveLength(1);
+      expect(notices.results[0]).toMatchObject({
+        tenant_id: "tenant-cap",
+        month: "2026-01",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
 });

@@ -752,6 +752,84 @@ describe("worker HTTP API acceptance", () => {
     expect(dependencies.modelCalls).toHaveLength(0);
   });
 
+  it("notifies only owners whose role belongs to the capped tenant", async () => {
+    const dependencies = createInMemoryDependencies();
+    const tenantA = { ...tenant, id: "tenant-a" };
+    const tenantB = { ...tenant, id: "tenant-b" };
+    const ownerA = {
+      ...owner,
+      id: "owner-a",
+      tenantId: tenantA.id,
+      email: "owner-a@example.invalid",
+      passwordHash: await testPasswordHasher.hashPassword("correct-password"),
+    };
+    const memberOfA = {
+      ...owner,
+      id: "member-a",
+      tenantId: tenantA.id,
+      email: "member-a@example.invalid",
+      passwordHash: null,
+    };
+    await dependencies.tenants.save(tenantA);
+    await dependencies.tenants.save(tenantB);
+    await dependencies.users.save(ownerA);
+    await dependencies.users.save(memberOfA);
+    await dependencies.roles.save({
+      id: "owner-role-a",
+      tenantId: tenantA.id,
+      name: "Owner",
+      isOwner: true,
+      grants: [{ code: "requests.create-and-view", dataSourceId: null }],
+    });
+    await dependencies.roles.save({
+      id: "member-role-a",
+      tenantId: tenantA.id,
+      name: "Member",
+      isOwner: false,
+      grants: [],
+    });
+    await dependencies.roles.save({
+      id: "owner-role-b",
+      tenantId: tenantB.id,
+      name: "Owner",
+      isOwner: true,
+      grants: [],
+    });
+    await dependencies.roles.assign(ownerA.id, "owner-role-a");
+    await dependencies.roles.assign(memberOfA.id, "member-role-a");
+    await dependencies.roles.assign(memberOfA.id, "owner-role-b");
+    dependencies.state.aiUsage.push({
+      tenantId: tenantA.id,
+      questionId: "old-question",
+      costUsdMicros: tenantA.monthlyAiCapUsdMicros,
+      recordedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const emailSender = new InMemoryEmailSender();
+    const appDependencies = Object.assign(dependencies, {
+      emailSender,
+      aiCapNoticeRepository: {
+        claim: async () => "claimed" as const,
+        release: async () => {},
+      },
+    });
+    const cookie = await loggedIn(appDependencies, ownerA.email);
+
+    const response = await requestJson(
+      createWorkerApp(appDependencies),
+      "/api/questions",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: { text: "店舗名" },
+      },
+    );
+
+    expect(response.status).toBe(429);
+    expect(emailSender.sent.map((message) => message.to)).toEqual([
+      ownerA.email,
+    ]);
+  });
+
   it("allows permissions granted by each of a user's roles", async () => {
     const dependencies = createInMemoryDependencies();
     await dependencies.tenants.save(tenant);

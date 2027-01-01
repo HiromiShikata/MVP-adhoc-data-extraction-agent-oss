@@ -1,11 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { usdMicrosForUsage } from "../cost/aiCost";
+import type {
+  EmailMessage,
+  EmailSender,
+  EmailSendResult,
+} from "../mail/EmailSender";
+import { InMemoryEmailSender } from "../mail/InMemoryEmailSender";
 import type {
   ModelMessage,
   ModelPort,
   ModelTool,
   ModelTurn,
 } from "./adapter-interface/model/ModelPort";
+import type { AiCapNoticeRepository } from "./adapter-interface/repository/AiCapNoticeRepository";
 import type { AiUsageRepository } from "./adapter-interface/repository/AiUsageRepository";
 import type { AuditLogRepository } from "./adapter-interface/repository/AuditLogRepository";
 import type {
@@ -79,6 +86,47 @@ class InMemoryAiUsageRepository implements AiUsageRepository {
   }
 }
 
+class InMemoryAiCapNoticeRepository implements AiCapNoticeRepository {
+  readonly claims: { tenantId: string; monthIso: string; claimedAt: string }[] =
+    [];
+  async claim(input: {
+    tenantId: string;
+    monthIso: string;
+    claimedAt: string;
+  }) {
+    if (
+      this.claims.some(
+        (claim) =>
+          claim.tenantId === input.tenantId &&
+          claim.monthIso === input.monthIso,
+      )
+    )
+      return "already_claimed" as const;
+    this.claims.push(input);
+    return "claimed" as const;
+  }
+  async release(input: { tenantId: string; monthIso: string }) {
+    const index = this.claims.findIndex(
+      (claim) =>
+        claim.tenantId === input.tenantId && claim.monthIso === input.monthIso,
+    );
+    if (index >= 0) this.claims.splice(index, 1);
+  }
+}
+
+class FailFirstEmailSender implements EmailSender {
+  readonly messages: EmailMessage[] = [];
+  private failed = false;
+  async send(message: EmailMessage): Promise<EmailSendResult> {
+    this.messages.push(message);
+    if (!this.failed) {
+      this.failed = true;
+      return { status: "failed", reason: "temporary failure" };
+    }
+    return { status: "sent", messageId: `in-memory-${this.messages.length}` };
+  }
+}
+
 class InMemoryAuditLogRepository implements AuditLogRepository {
   readonly entries: {
     tenantId: string | null;
@@ -133,25 +181,42 @@ class InMemoryImportedRowRepository implements ImportedRowRepository {
 
 class InMemorySqlExecutor implements SqlExecutorPort {
   readonly guardedSql: string[] = [];
-  constructor(readonly resultRows: Record<string, string | number | null>[]) {}
+  constructor(
+    readonly resultRows: Record<string, string | number | null>[],
+    readonly failure?: Error,
+  ) {}
   async execute(input: {
     tenantId: string;
     importId: string;
     guardedSql: string;
   }) {
     this.guardedSql.push(input.guardedSql);
+    if (this.failure) throw this.failure;
     return this.resultRows;
   }
 }
 
 class SequencedModel implements ModelPort {
   calls = 0;
-  constructor(readonly responses: ModelResponse[]) {}
+  readonly inputs: {
+    systemPrompt: string;
+    messages: ModelMessage[];
+    tools: ModelTool[];
+  }[] = [];
+  constructor(
+    readonly responses: ModelResponse[],
+    readonly failureAtCall?: number,
+  ) {}
   async converse(_input: {
     systemPrompt: string;
     messages: ModelMessage[];
     tools: ModelTool[];
   }) {
+    this.inputs.push(_input);
+    if (this.failureAtCall === this.calls) {
+      this.calls += 1;
+      throw new Error("model failure");
+    }
     const response = this.responses[this.calls];
     this.calls += 1;
     if (!response) throw new Error("unexpected model call");
@@ -198,6 +263,11 @@ const deps = (
     imports: new InMemoryImportedRowRepository([importedRow("row-1", "Tokyo")]),
     dataSources: new InMemoryDataSourceRepository([dataSource()]),
     audit: new InMemoryAuditLogRepository(),
+    emailSender: new InMemoryEmailSender(),
+    aiCapNoticeRepository: new InMemoryAiCapNoticeRepository(),
+    listTenantOwnerEmails: async () => ["owner@example.invalid"],
+    mailFromAddress: "noreply@example.invalid",
+    operatorEmail: "operator@example.invalid",
   };
 };
 const input = {
@@ -208,6 +278,7 @@ const input = {
   nowIso: "2026-01-01T00:00:00.000Z",
   monthIso: "2026-01-01",
   monthlyCapUsdMicros: 1_000_000,
+  tenantNotifyEmail: null,
 };
 const answerModel = () =>
   new SequencedModel([
@@ -386,5 +457,393 @@ describe("askQuestion", () => {
       input,
     );
     expect(result).toEqual({ ok: false, reason: "row_limit_exceeded" });
+  });
+
+  it("records the total model cost for every model-starting terminal outcome", async () => {
+    const cases = [
+      {
+        name: "answered",
+        model: answerModel(),
+        expected: { ok: true, status: "answered" },
+        expectedCost: usageCost * 2,
+      },
+      {
+        name: "spot support",
+        model: new SequencedModel([
+          turn([
+            {
+              id: "support",
+              name: "ask_spot_support",
+              input: { reason: "Needs help" },
+            },
+          ]),
+        ]),
+        expected: { ok: true, status: "spot_support" },
+        expectedCost: usageCost,
+      },
+      {
+        name: "row limit exceeded",
+        model: answerModel(),
+        expected: { ok: false, reason: "row_limit_exceeded" },
+        expectedCost: usageCost,
+      },
+      {
+        name: "turn limit exceeded",
+        model: new SequencedModel(
+          Array.from({ length: 8 }, (_, index) =>
+            turn([
+              {
+                id: `select-${index}`,
+                name: "run_select",
+                input: { sql: "SELECT store FROM imported_rows" },
+              },
+            ]),
+          ),
+        ),
+        expected: { ok: false, reason: "turn_limit_exceeded" },
+        expectedCost: usageCost * 8,
+      },
+    ] as const;
+
+    for (const testCase of cases) {
+      const questionDeps = deps(
+        testCase.model,
+        testCase.name === "row limit exceeded"
+          ? Array.from({ length: 10001 }, () => ({ store: "Store" }))
+          : undefined,
+      );
+      const result = await askQuestion(questionDeps, input);
+      expect(result).toMatchObject(testCase.expected);
+      expect(
+        (questionDeps.aiUsage as InMemoryAiUsageRepository).records,
+      ).toHaveLength(1);
+      expect(
+        (questionDeps.aiUsage as InMemoryAiUsageRepository).records[0]
+          ?.costUsdMicros,
+      ).toBe(testCase.expectedCost);
+    }
+  });
+
+  it("records model cost when the model throws after an earlier call", async () => {
+    const model = new SequencedModel(
+      [
+        turn([
+          {
+            id: "select-1",
+            name: "run_select",
+            input: { sql: "SELECT store FROM imported_rows" },
+          },
+        ]),
+      ],
+      1,
+    );
+    const questionDeps = deps(model);
+    await expect(askQuestion(questionDeps, input)).rejects.toThrow(
+      "model failure",
+    );
+    expect((questionDeps.aiUsage as InMemoryAiUsageRepository).records).toEqual(
+      [expect.objectContaining({ costUsdMicros: usageCost })],
+    );
+  });
+
+  it("records model cost when SQL execution throws", async () => {
+    const model = new SequencedModel([
+      turn([
+        {
+          id: "select-1",
+          name: "run_select",
+          input: { sql: "SELECT store FROM imported_rows" },
+        },
+      ]),
+    ]);
+    const questionDeps = deps(model);
+    questionDeps.sqlExecutor = new InMemorySqlExecutor(
+      [],
+      new Error("SQL failure"),
+    );
+    await expect(askQuestion(questionDeps, input)).rejects.toThrow(
+      "SQL failure",
+    );
+    expect((questionDeps.aiUsage as InMemoryAiUsageRepository).records).toEqual(
+      [expect.objectContaining({ costUsdMicros: usageCost })],
+    );
+  });
+
+  it("does not record usage when the model is never called", async () => {
+    const capped = deps(answerModel());
+    (capped.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+    await expect(askQuestion(capped, input)).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    expect((capped.aiUsage as InMemoryAiUsageRepository).records).toHaveLength(
+      0,
+    );
+
+    const noSource = deps(answerModel());
+    noSource.dataSources = new InMemoryDataSourceRepository([]);
+    await expect(askQuestion(noSource, input)).resolves.toEqual({
+      ok: false,
+      reason: "no_data_source",
+    });
+    expect(
+      (noSource.aiUsage as InMemoryAiUsageRepository).records,
+    ).toHaveLength(0);
+  });
+
+  it("sends one cap notice to the tenant notify address per month", async () => {
+    const questionDeps = deps(answerModel());
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+    const emailSender = questionDeps.emailSender as InMemoryEmailSender;
+    const cappedInput = {
+      ...input,
+      tenantNotifyEmail: "notify@example.invalid",
+    };
+    await expect(askQuestion(questionDeps, cappedInput)).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    await expect(
+      askQuestion(questionDeps, { ...cappedInput, questionId: "question-2" }),
+    ).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    expect(emailSender.sent).toHaveLength(1);
+    expect(emailSender.sent[0]?.to).toBe("notify@example.invalid");
+  });
+
+  it("sends the cap notice to each tenant owner when notify email is empty", async () => {
+    const questionDeps = deps(answerModel());
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+    const result = await askQuestion(questionDeps, input);
+    expect(result).toEqual({ ok: false, reason: "cost_cap_reached" });
+    expect(
+      (questionDeps.emailSender as InMemoryEmailSender).sent.map(
+        (message) => message.to,
+      ),
+    ).toEqual(["owner@example.invalid"]);
+  });
+
+  it("keeps the cost-cap refusal when claiming the notice fails", async () => {
+    const questionDeps = deps(answerModel());
+    const emailSender = questionDeps.emailSender as InMemoryEmailSender;
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+    questionDeps.aiCapNoticeRepository = {
+      claim: async () => {
+        throw new Error("claim failure");
+      },
+      release: async () => {},
+    };
+
+    await expect(askQuestion(questionDeps, input)).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    expect(emailSender.sent).toHaveLength(0);
+  });
+
+  it("releases the claim when listing tenant owners fails", async () => {
+    const questionDeps = deps(answerModel());
+    const emailSender = questionDeps.emailSender as InMemoryEmailSender;
+    const listTenantOwnerEmails = questionDeps.listTenantOwnerEmails;
+    let listCalls = 0;
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+    questionDeps.listTenantOwnerEmails = async (tenantId) => {
+      listCalls += 1;
+      if (listCalls === 1) throw new Error("owner list failure");
+      return listTenantOwnerEmails(tenantId);
+    };
+
+    await expect(askQuestion(questionDeps, input)).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    await expect(
+      askQuestion(questionDeps, { ...input, questionId: "question-2" }),
+    ).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    expect(listCalls).toBe(2);
+    expect(emailSender.sent).toHaveLength(1);
+  });
+
+  it("sends a new cap notice in a different month", async () => {
+    const questionDeps = deps(answerModel());
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+    await askQuestion(questionDeps, input);
+    await askQuestion(questionDeps, {
+      ...input,
+      questionId: "question-2",
+      nowIso: "2026-02-01T00:00:00.000Z",
+      monthIso: "2026-02-01",
+    });
+    expect((questionDeps.emailSender as InMemoryEmailSender).sent).toHaveLength(
+      2,
+    );
+  });
+
+  it("keeps cap refusal unchanged and retries after a failed notice while notifying the operator", async () => {
+    const questionDeps = deps(answerModel());
+    const emailSender = new FailFirstEmailSender();
+    questionDeps.emailSender = emailSender;
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+    const first = await askQuestion(questionDeps, input);
+    const second = await askQuestion(questionDeps, {
+      ...input,
+      questionId: "question-2",
+    });
+    expect(first).toEqual({ ok: false, reason: "cost_cap_reached" });
+    expect(second).toEqual({ ok: false, reason: "cost_cap_reached" });
+    expect(emailSender.messages).toHaveLength(3);
+    expect(emailSender.messages[0]?.to).toBe("owner@example.invalid");
+    expect(emailSender.messages[1]?.to).toBe("operator@example.invalid");
+    expect(emailSender.messages[2]?.to).toBe("owner@example.invalid");
+  });
+
+  it("returns the cap refusal when the operator notice itself throws", async () => {
+    const questionDeps = deps(answerModel());
+    const operatorError = new Error("operator notice failure");
+    questionDeps.emailSender = {
+      async send(message) {
+        if (message.to === "operator@example.invalid") throw operatorError;
+        return { status: "failed", reason: "owner delivery failure" };
+      },
+    };
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    try {
+      await expect(askQuestion(questionDeps, input)).resolves.toEqual({
+        ok: false,
+        reason: "cost_cap_reached",
+      });
+      expect(consoleError).toHaveBeenCalledOnce();
+      expect(consoleError).toHaveBeenCalledWith(operatorError);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("keeps the notice claim after partial delivery to tenant owners", async () => {
+    const questionDeps = deps(answerModel());
+    const messages: EmailMessage[] = [];
+    let sendCount = 0;
+    questionDeps.emailSender = {
+      async send(message) {
+        messages.push(message);
+        sendCount += 1;
+        if (sendCount === 2)
+          return { status: "failed", reason: "temporary failure" };
+        return { status: "sent", messageId: `in-memory-${sendCount}` };
+      },
+    };
+    questionDeps.listTenantOwnerEmails = async () => [
+      "owner-1@example.invalid",
+      "owner-2@example.invalid",
+    ];
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+
+    const first = await askQuestion(questionDeps, input);
+    const second = await askQuestion(questionDeps, {
+      ...input,
+      questionId: "question-2",
+    });
+
+    expect(first).toEqual({ ok: false, reason: "cost_cap_reached" });
+    expect(second).toEqual({ ok: false, reason: "cost_cap_reached" });
+    expect(messages.map((message) => message.to)).toEqual([
+      "owner-1@example.invalid",
+      "owner-2@example.invalid",
+      "operator@example.invalid",
+    ]);
+  });
+
+  it("keeps the cap refusal when releasing a failed notice claim throws", async () => {
+    const questionDeps = deps(answerModel());
+    const emailSender = new FailFirstEmailSender();
+    questionDeps.emailSender = emailSender;
+    questionDeps.aiCapNoticeRepository = {
+      claim: async () => "claimed",
+      release: async () => {
+        throw new Error("release failure");
+      },
+    };
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+
+    await expect(askQuestion(questionDeps, input)).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    expect(emailSender.messages.map((message) => message.to)).toContain(
+      "operator@example.invalid",
+    );
+  });
+
+  it("keeps the cap refusal when both notice and operator delivery fail", async () => {
+    const questionDeps = deps(answerModel());
+    const messages: EmailMessage[] = [];
+    questionDeps.emailSender = {
+      async send(message) {
+        messages.push(message);
+        return { status: "failed", reason: "temporary failure" };
+      },
+    };
+    (questionDeps.aiUsage as InMemoryAiUsageRepository).spent =
+      input.monthlyCapUsdMicros;
+
+    await expect(askQuestion(questionDeps, input)).resolves.toEqual({
+      ok: false,
+      reason: "cost_cap_reached",
+    });
+    expect(messages.map((message) => message.to)).toEqual([
+      "owner@example.invalid",
+      "operator@example.invalid",
+    ]);
+  });
+
+  it("does not send a cap notice for a request that is not refused", async () => {
+    const questionDeps = deps(answerModel());
+    await askQuestion(questionDeps, input);
+    expect((questionDeps.emailSender as InMemoryEmailSender).sent).toHaveLength(
+      0,
+    );
+  });
+
+  it("defines ask_spot_support with Japanese instructions and a Japanese reason description", async () => {
+    const model = new SequencedModel([
+      turn([
+        {
+          id: "support",
+          name: "ask_spot_support",
+          input: { reason: "Needs help" },
+        },
+      ]),
+    ]);
+    await askQuestion(deps(model), input);
+    const tool = model.inputs[0]?.tools.find(
+      ({ name }) => name === "ask_spot_support",
+    );
+    expect(tool?.description).toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/u);
+    expect(tool?.inputSchema).toMatchObject({
+      properties: {
+        reason: {
+          description: expect.stringMatching(/[\u3040-\u30ff\u4e00-\u9fff]/u),
+        },
+      },
+    });
   });
 });

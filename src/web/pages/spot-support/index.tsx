@@ -4,6 +4,7 @@ import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
 import type { SpotRequest } from "../../types";
+import { SupportRequestList } from "./adapter/presentation/SupportRequestList";
 export const SpotSupportPage = () => {
   const [items, setItems] = useState<{ request: SpotRequest }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,28 +53,10 @@ export const SpotSupportPage = () => {
         ) : items.length === 0 ? (
           <div className="empty">整備の依頼はありません</div>
         ) : (
-          items.map((x) => (
-            <button
-              type="button"
-              className="support-item"
-              key={x.request.id}
-              onClick={() => setSelected(x.request)}
-            >
-              <strong>
-                {x.request.questionText ?? x.request.text ?? x.request.id}
-                <span>{x.request.reason}</span>
-                {x.request.createdAt && (
-                  <time dateTime={x.request.createdAt}>
-                    {new Intl.DateTimeFormat("ja-JP", {
-                      timeZone: "Asia/Tokyo",
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    }).format(new Date(x.request.createdAt))}
-                  </time>
-                )}
-              </strong>
-            </button>
-          ))
+          <SupportRequestList
+            requests={items.map(({ request }) => request)}
+            onSelect={setSelected}
+          />
         )}
       </Card>
       {selected && (

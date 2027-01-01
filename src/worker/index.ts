@@ -3,6 +3,7 @@ import { HttpImportPage } from "../adapter/import/HttpImportPage";
 import { AmazonSesEmailSender } from "../adapter/mail/AmazonSesEmailSender";
 import { WorkersAiModel } from "../adapter/model/WorkersAiModel";
 import { D1AccountInvitationRepository } from "../adapter/repository/D1AccountInvitationRepository";
+import { D1AiCapNoticeRepository } from "../adapter/repository/D1AiCapNoticeRepository";
 import { D1AiUsageRepository } from "../adapter/repository/D1AiUsageRepository";
 import { D1AuditLogRepository } from "../adapter/repository/D1AuditLogRepository";
 import { D1DataSourceRepository } from "../adapter/repository/D1DataSourceRepository";
@@ -84,6 +85,7 @@ export const dependencies = (environment: Environment) => ({
   importedRows: new D1ImportedRowRepository(environment.DB),
   spotSupportRequests: new D1SpotSupportRequestRepository(environment.DB),
   aiUsage: new D1AiUsageRepository(environment.DB),
+  aiCapNoticeRepository: new D1AiCapNoticeRepository(environment.DB),
   auditLogs: new D1AuditLogRepository(environment.DB),
   tenants: new D1TenantRepository(environment.DB),
   roles: new D1RoleRepository(environment.DB),
