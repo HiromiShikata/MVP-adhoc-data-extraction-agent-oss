@@ -710,7 +710,11 @@ export const createWorkerApp = (
         : {}),
     };
     const before = { ...source };
-    const changes = changedFields(before, updated, ["stopped"]);
+    const changes = changedFields(before, updated, [
+      "stopped",
+      "sourceUrl",
+      "urls",
+    ]);
     await dependencies.dataSources.save(updated);
     await dependencies.auditLogs.save({
       tenantId: updated.tenantId,
