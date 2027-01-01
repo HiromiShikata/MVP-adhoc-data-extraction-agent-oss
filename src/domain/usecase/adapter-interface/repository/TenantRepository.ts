@@ -6,6 +6,8 @@ export type TenantRecord = {
   notifyEmail?: string | null;
   showCitations?: boolean;
   blankRatioThreshold?: number;
+  agreedTermsVersion?: string;
+  termsAgreedAt?: string;
 };
 export interface TenantRepository {
   save(value: TenantRecord): Promise<void>;

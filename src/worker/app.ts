@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { judgeTenantUsageAccess } from "../domain/billing/Subscription";
 import { toCsv } from "../domain/csv/toCsv";
 import { isAllowedImportUrl } from "../domain/import/allowedImportHosts";
 import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
@@ -9,12 +10,20 @@ import {
 } from "../domain/permission/permissionItems";
 import { sessionTokenHash } from "../domain/session/sessionTokenHash";
 import { acceptAccountInvitation } from "../domain/usecase/AccountInvitationAccept";
+import type { SignupVerificationMailer } from "../domain/usecase/adapter-interface/mail/SignupVerificationMailer";
 import { runDataImport } from "../domain/usecase/DataImportRun";
 import { askQuestion } from "../domain/usecase/QuestionAsk";
+import { completeSignup } from "../domain/usecase/SignupComplete";
+import { verifySignupEmail } from "../domain/usecase/SignupEmailVerify";
+import { startSignup } from "../domain/usecase/SignupStart";
 import { resolveSpotSupportRequest } from "../domain/usecase/SpotSupportRequestResolve";
 import { finishSsoLogin } from "../domain/usecase/SsoLoginFinish";
 import { startSsoLogin } from "../domain/usecase/SsoLoginStart";
 import { isPasswordLoginBlockedBySso } from "../domain/usecase/SsoPasswordLoginPolicy";
+import { applyStripeWebhookEvent } from "../domain/usecase/StripeWebhookEventApply";
+import { startSubscriptionCheckout } from "../domain/usecase/SubscriptionCheckoutStart";
+import { viewSubscriptionConfirmation } from "../domain/usecase/SubscriptionConfirmationView";
+import { startSubscriptionPortal } from "../domain/usecase/SubscriptionPortalStart";
 import { saveTenantSsoSettings } from "../domain/usecase/TenantSsoSettingsSave";
 import { loginUser } from "../domain/usecase/UserLogin";
 import { toPublicUser } from "../domain/user/toPublicUser";
@@ -28,6 +37,7 @@ type Dependencies = WorkerDependencies & {
     ipAndEmail: RateLimitBinding;
     ip: RateLimitBinding;
   };
+  signupMailer?: SignupVerificationMailer;
 };
 export type RateLimitBinding = {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -75,6 +85,8 @@ const tenantIdOf = (identity: {
     );
   return identity.user.tenantId;
 };
+const isOwnerRole = (role: { isOwner?: boolean; is_owner?: boolean }) =>
+  role.isOwner === true || role.is_owner === true;
 const questionsForSupport = (
   questions: { id: string; text: string }[],
   questionId: string,
@@ -230,6 +242,255 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     }
     return null;
   };
+  app.use("/api/*", async (c, next) => {
+    const path = new URL(c.req.url).pathname;
+    if (
+      !dependencies.billingEnabled ||
+      path.startsWith("/api/auth/") ||
+      path.startsWith("/api/invitations/") ||
+      path.startsWith("/api/admin/") ||
+      path.startsWith("/api/billing/") ||
+      path === "/api/stripe/webhook"
+    )
+      return next();
+    const identity = await userFor(c.req.raw);
+    if (!identity || identity.user.isSuperAdmin || !identity.user.tenantId)
+      return next();
+    const record = (await dependencies.subscriptions.findByTenantId(
+      identity.user.tenantId,
+    )) ?? {
+      tenantId: identity.user.tenantId,
+      stripeCustomerId: null,
+      stripeSubscriptionId: null,
+      paidThroughIso: null,
+      cancelAtPeriodEnd: false,
+      paymentFailing: false,
+      contractEndedAtIso: null,
+      lastInvoiceEventCreatedIso: null,
+      lastSubscriptionEventCreatedIso: null,
+    };
+    const operation = path.endsWith("/csv")
+      ? ("export" as const)
+      : ("other" as const);
+    const access = judgeTenantUsageAccess({ record, nowIso: now(), operation });
+    if (!access.allowed)
+      return jsonError("TENANT_USAGE_DENIED", access.reason, 403);
+    return next();
+  });
+  app.post("/api/billing/checkout-session", async (c) => {
+    if (!dependencies.billingEnabled)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    if (!dependencies.publicBaseUrl)
+      return jsonError(
+        "PUBLIC_BASE_URL_NOT_CONFIGURED",
+        "PUBLIC_BASE_URL is not configured",
+        500,
+      );
+    const a = await auth(c.req.raw);
+    if (a.response) return a.response;
+    const tenantId = tenantIdOf(a.identity);
+    if (!a.identity.roles.some(isOwnerRole))
+      return jsonError("FORBIDDEN", "Owner required", 403);
+    const result = await startSubscriptionCheckout(
+      {
+        subscriptions: dependencies.subscriptions,
+        payment: dependencies.payment,
+      },
+      {
+        tenantId,
+        customerEmail: a.identity.user.email,
+        successUrl: `${dependencies.publicBaseUrl}/billing/success`,
+        cancelUrl: `${dependencies.publicBaseUrl}/billing/cancel`,
+      },
+    );
+    if (!result.ok)
+      return jsonError(
+        result.reason.toUpperCase(),
+        "Checkout cannot be started",
+        409,
+      );
+    return c.json({ url: result.checkoutUrl });
+  });
+  app.post("/api/billing/portal-session", async (c) => {
+    if (!dependencies.billingEnabled)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    if (!dependencies.publicBaseUrl)
+      return jsonError(
+        "PUBLIC_BASE_URL_NOT_CONFIGURED",
+        "PUBLIC_BASE_URL is not configured",
+        500,
+      );
+    const a = await auth(c.req.raw);
+    if (a.response) return a.response;
+    const tenantId = tenantIdOf(a.identity);
+    if (!a.identity.roles.some(isOwnerRole))
+      return jsonError("FORBIDDEN", "Owner required", 403);
+    const result = await startSubscriptionPortal(
+      {
+        subscriptions: dependencies.subscriptions,
+        payment: dependencies.payment,
+      },
+      { tenantId, returnUrl: `${dependencies.publicBaseUrl}/billing` },
+    );
+    if (!result.ok)
+      return jsonError("NO_SUBSCRIPTION", "Subscription required", 404);
+    return c.json({ url: result.portalUrl });
+  });
+  app.post("/api/stripe/webhook", async (c) => {
+    const result = await applyStripeWebhookEvent(
+      {
+        subscriptions: dependencies.subscriptions,
+        stripeEvents: dependencies.stripeEvents,
+        payment: dependencies.payment,
+      },
+      {
+        rawBody: await c.req.raw.text(),
+        signatureHeader: c.req.header("stripe-signature") ?? null,
+        nowIso: now(),
+      },
+    );
+    if (!result.ok && result.reason === "subscription_not_recorded")
+      return jsonError(
+        "SUBSCRIPTION_NOT_RECORDED",
+        "Webhook deferred until the subscription is recorded",
+        503,
+      );
+    if (!result.ok && result.reason === "concurrent_update")
+      return jsonError(
+        "SUBSCRIPTION_UPDATE_CONFLICT",
+        "Webhook deferred after a concurrent subscription update",
+        503,
+      );
+    if (!result.ok)
+      return jsonError(
+        result.reason === "signature_invalid"
+          ? "SIGNATURE_INVALID"
+          : "MALFORMED",
+        "Webhook rejected",
+        400,
+      );
+    return c.json(result);
+  });
+  app.post("/api/signup", async (c) => {
+    if (!dependencies.billingEnabled)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    if (dependencies.entryRateLimit) {
+      const result = await dependencies.entryRateLimit.ip.limit({
+        key: `ip:${clientIpOf(c.req.raw)}`,
+      });
+      if (!result.success) return rateLimitResponse();
+    } else if (dependencies.allowUnlimitedEntryForLocalDevelopment !== true)
+      return entryRateLimitUnavailableResponse();
+    if (!dependencies.signupMailer)
+      return jsonError(
+        "SIGNUP_MAILER_NOT_CONFIGURED",
+        "Signup verification email is not configured",
+        503,
+      );
+    const input = await bodyOf(c.req.raw);
+    const result = await startSignup(
+      {
+        signups: dependencies.signups,
+        mailer: dependencies.signupMailer,
+        clock: () => new Date(now()),
+        newId: () => dependencies.ids.next(),
+      },
+      { email: String(input.email ?? "").trim() },
+    );
+    return result.ok
+      ? c.json(result)
+      : jsonError(result.reason.toUpperCase(), "Invalid email", 400);
+  });
+  app.post("/api/signup/verify", async (c) => {
+    if (!dependencies.billingEnabled)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    const input = await bodyOf(c.req.raw);
+    const result = await verifySignupEmail(
+      {
+        signups: dependencies.signups,
+        clock: () => new Date(now()),
+      },
+      {
+        signupId: String(input.signupId ?? ""),
+        code: String(input.code ?? ""),
+      },
+    );
+    if (result.ok) return c.json(result);
+    return result.reason === "too_many_attempts"
+      ? jsonError("TOO_MANY_ATTEMPTS", "Too many wrong codes", 429)
+      : jsonError(
+          result.reason.toUpperCase(),
+          "Signup verification failed",
+          400,
+        );
+  });
+  app.post("/api/signup/complete", async (c) => {
+    if (!dependencies.billingEnabled)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    if (!dependencies.currentTermsVersion)
+      return jsonError(
+        "TERMS_VERSION_NOT_CONFIGURED",
+        "TERMS_VERSION is not configured",
+        500,
+      );
+    const input = await bodyOf(c.req.raw);
+    const result = await completeSignup(
+      {
+        signups: dependencies.signups,
+        tenants: dependencies.tenants,
+        users: dependencies.users,
+        clock: () => new Date(now()),
+        newId: () => dependencies.ids.next(),
+        currentTermsVersion: dependencies.currentTermsVersion,
+        monthlyAiCapUsdMicros: Math.round(
+          dependencies.monthlyAiCostLimitUsd * 1_000_000,
+        ),
+        passwordHasher: dependencies.passwordHasher,
+      },
+      {
+        signupId: String(input.signupId ?? ""),
+        ownerName: String(input.ownerName ?? ""),
+        password: typeof input.password === "string" ? input.password : "",
+        termsVersion: String(input.termsVersion ?? ""),
+        termsAgreed: input.termsAgreed === true,
+      },
+    );
+    if (result.ok) return c.json(result);
+    return result.reason === "password_length_invalid"
+      ? jsonError("PASSWORD_LENGTH_INVALID", "Password length is invalid", 400)
+      : jsonError(
+          result.reason.toUpperCase(),
+          "Signup cannot be completed",
+          409,
+        );
+  });
+  app.get("/api/subscription/confirmation", async (c) => {
+    if (!dependencies.billingEnabled)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    if (dependencies.monthlyAiCostLimitUsd === null)
+      return jsonError(
+        "MONTHLY_AI_COST_LIMIT_NOT_CONFIGURED",
+        "MONTHLY_AI_COST_LIMIT_USD is not configured",
+        500,
+      );
+    let price: number;
+    try {
+      price = await dependencies.payment.retrievePriceAmountJpyIncludingTax();
+    } catch {
+      return jsonError(
+        "SUBSCRIPTION_PRICE_UNAVAILABLE",
+        "Subscription price could not be read from the payment provider",
+        503,
+      );
+    }
+    return c.json(
+      viewSubscriptionConfirmation({
+        productName: dependencies.productName,
+        monthlyPriceIncludingTaxJpy: price,
+        monthlyAiCostLimitUsd: dependencies.monthlyAiCostLimitUsd,
+      }),
+    );
+  });
   app.post("/api/auth/login", async (c) => {
     const input = await bodyOf(c.req.raw);
     const loginEmail = String(input.email ?? "");
