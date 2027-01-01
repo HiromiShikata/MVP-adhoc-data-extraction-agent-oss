@@ -33,7 +33,7 @@ describe("HttpImportPage resolution check before each request", () => {
     const adapter = new HttpImportPage(fetcher, undefined, resolver, true);
 
     await expect(
-      adapter.fetchPage("https://public.example.com/start", "tenant-1"),
+      adapter.fetchPage("https://public.example.com/start"),
     ).rejects.toThrow("source host rejected: internal_address");
     expect(requested).toEqual(["https://public.example.com/start"]);
   });
@@ -50,7 +50,7 @@ describe("HttpImportPage resolution check before each request", () => {
     const adapter = new HttpImportPage(fetcher, undefined, resolver, true);
 
     await expect(
-      adapter.fetchPage("https://public.example.com/start", "tenant-1"),
+      adapter.fetchPage("https://public.example.com/start"),
     ).rejects.toThrow();
     expect(fetchCount).toBe(0);
   });

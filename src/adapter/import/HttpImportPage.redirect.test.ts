@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HostResolverPort } from "../../domain/usecase/adapter-interface/network/HostResolverPort";
-import { HttpImportPage, tenantPageKey } from "./HttpImportPage";
+import { HttpImportPage } from "./HttpImportPage";
 
 const redirect = (location: string): Response =>
   new Response(null, { status: 302, headers: { location } });
@@ -25,25 +25,10 @@ class InMemoryPageStorage {
   }
 }
 
-const tenantId = "tenant-1";
 const start = "https://www.example.com/start";
 
 afterEach(() => {
   vi.unstubAllGlobals();
-});
-
-describe("tenantPageKey", () => {
-  it("returns the tenant-scoped R2 key with the URL encoded", () => {
-    const cases = [
-      "https://www.example.com/a",
-      "https://www.example-brand.test/store-a/?x=1&y=two",
-    ];
-    for (const url of cases) {
-      expect(tenantPageKey(tenantId, url)).toBe(
-        `tenants/${tenantId}/pages/${encodeURIComponent(url)}`,
-      );
-    }
-  });
 });
 
 describe("HttpImportPage redirects", () => {
@@ -61,12 +46,10 @@ describe("HttpImportPage redirects", () => {
       true,
     );
 
-    await expect(adapter.fetchPage(start, tenantId)).resolves.toBe(
-      "<html>final</html>",
-    );
+    await expect(adapter.fetchPage(start)).resolves.toBe("<html>final</html>");
     expect(requested).toEqual([start, final]);
     expect([...storage.objects.keys()]).toEqual([
-      tenantPageKey(tenantId, start),
+      `pages/${encodeURIComponent(start)}`,
     ]);
   });
 
@@ -98,12 +81,12 @@ describe("HttpImportPage redirects", () => {
       );
       const first = "https://www.example.com/hop0";
       if (testCase.succeeds) {
-        await expect(adapter.fetchPage(first, tenantId)).resolves.toBe(
+        await expect(adapter.fetchPage(first)).resolves.toBe(
           "<html>end</html>",
         );
         expect(storage.objects.size).toBe(1);
       } else {
-        await expect(adapter.fetchPage(first, tenantId)).rejects.toThrow();
+        await expect(adapter.fetchPage(first)).rejects.toThrow();
         expect(storage.objects.size).toBe(0);
       }
     }
@@ -131,10 +114,7 @@ describe("HttpImportPage redirects", () => {
         undefined,
         true,
       );
-      await expect(
-        adapter.fetchPage(start, tenantId),
-        target,
-      ).rejects.toThrow();
+      await expect(adapter.fetchPage(start), target).rejects.toThrow();
       expect(requested, target).not.toContain(target);
       expect(storage.objects.size, target).toBe(0);
     }
@@ -153,7 +133,7 @@ describe("HttpImportPage redirects", () => {
       undefined,
       true,
     );
-    await expect(adapter.fetchPage(start, tenantId)).rejects.toThrow();
+    await expect(adapter.fetchPage(start)).rejects.toThrow();
     expect(storage.objects.size).toBe(0);
   });
 
@@ -161,7 +141,7 @@ describe("HttpImportPage redirects", () => {
     const fetchStub = vi.fn(async () => page("<html>ok</html>"));
     vi.stubGlobal("fetch", fetchStub);
     const adapter = new HttpImportPage(undefined, undefined, undefined, true);
-    await adapter.fetchPage(start, tenantId);
+    await adapter.fetchPage(start);
     expect(fetchStub).toHaveBeenCalledWith(
       start,
       expect.objectContaining({ redirect: "manual" }),
@@ -221,7 +201,7 @@ describe("HttpImportPage host resolution", () => {
         resolver,
         true,
       );
-      const result = adapter.fetchPage(requestedUrl, tenantId);
+      const result = adapter.fetchPage(requestedUrl);
       expect(resolver.resolved, testCase.name).toEqual([hostname]);
       if (testCase.refused) {
         await expect(result, testCase.name).rejects.toThrow(
@@ -235,7 +215,7 @@ describe("HttpImportPage host resolution", () => {
         );
         expect(requested, testCase.name).toEqual([requestedUrl]);
         expect([...storage.objects.keys()], testCase.name).toEqual([
-          tenantPageKey(tenantId, requestedUrl),
+          `pages/${encodeURIComponent(requestedUrl)}`,
         ]);
       }
     }
@@ -258,7 +238,7 @@ describe("HttpImportPage host resolution", () => {
       resolver,
       true,
     );
-    await expect(adapter.fetchPage(requestedUrl, tenantId)).rejects.toThrow();
+    await expect(adapter.fetchPage(requestedUrl)).rejects.toThrow();
     expect(resolver.resolved).toEqual([hostname, "internal.example.com"]);
     expect(requested).toEqual([requestedUrl]);
     expect(storage.objects.size).toBe(0);

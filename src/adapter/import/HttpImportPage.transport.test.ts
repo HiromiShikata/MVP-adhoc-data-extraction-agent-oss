@@ -53,7 +53,7 @@ describe("HttpImportPage transport", () => {
       const adapter = new HttpImportPage(undefined, undefined, undefined, true);
 
       await expect(
-        adapter.fetchPage(`${server.origin}/start`, "tenant-1"),
+        adapter.fetchPage(`${server.origin}/start`),
       ).rejects.toThrow();
       expect(server.paths).toEqual([]);
     } finally {

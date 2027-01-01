@@ -53,10 +53,4 @@ export class D1DataSourceRepository implements DataSourceRepository {
       .all<Record<string, unknown>>();
     return result.results.map((row) => this.map(row));
   }
-  async listAll() {
-    const result = await this.database
-      .prepare("SELECT * FROM data_sources")
-      .all<Record<string, unknown>>();
-    return result.results.map((row) => this.map(row));
-  }
 }

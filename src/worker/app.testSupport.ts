@@ -119,9 +119,6 @@ class MemoryDataSourceRepository implements DataSourceRepository {
   async listByTenant(tenantId: string) {
     return this.records.filter((record) => record.tenantId === tenantId);
   }
-  async listAll() {
-    return [...this.records];
-  }
 }
 class MemoryUserRepository implements UserRepository {
   constructor(readonly records: UserRecord[]) {}

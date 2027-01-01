@@ -29,10 +29,7 @@ describe("HttpImportPage with the flag off", () => {
       storage as never,
       resolver as never,
     );
-    const html = await adapter.fetchPage(
-      "https://www.example.com/store/",
-      "tenant-1",
-    );
+    const html = await adapter.fetchPage("https://www.example.com/store/");
     expect(html).toBe("<html>page</html>");
     expect(requested).toEqual(["https://www.example.com/store/"]);
     expect(storage.keys).toEqual([
@@ -46,7 +43,7 @@ describe("HttpImportPage with the flag off", () => {
       async () => new Response("", { status: 503 }),
     );
     await expect(
-      adapter.fetchPage("https://www.example.com/store/", "tenant-1"),
+      adapter.fetchPage("https://www.example.com/store/"),
     ).rejects.toThrow("Import page returned 503");
   });
 });

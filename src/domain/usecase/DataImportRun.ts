@@ -43,10 +43,7 @@ export const runDataImport = async (
   const rows: ImportedRowRecord[] = [];
   try {
     for (const [index, pageUrl] of input.pageUrls.entries()) {
-      const html = await dependencies.fetchPage.fetchPage(
-        pageUrl,
-        input.tenantId,
-      );
+      const html = await dependencies.fetchPage.fetchPage(pageUrl);
       if (!input.generalizedParsing) {
         const parsed = parseStorePage(html, pageUrl);
         rows.push({

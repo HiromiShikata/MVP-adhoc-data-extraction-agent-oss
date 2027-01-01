@@ -49,10 +49,10 @@ class RecordingImportedRowRepository implements ImportedRowRepository {
 }
 
 class PagesImportPagePort implements ImportPagePort {
-  readonly calls: { url: string; tenantId: string }[] = [];
+  readonly calls: { url: string }[] = [];
   constructor(private readonly pages: Record<string, string>) {}
-  async fetchPage(url: string, tenantId: string) {
-    this.calls.push({ url, tenantId });
+  async fetchPage(url: string) {
+    this.calls.push({ url });
     const page = this.pages[url];
     if (page === undefined) throw new Error(`no page for ${url}`);
     return page;
@@ -90,7 +90,7 @@ describe("runDataImport with generalized pages", () => {
     expect(imports.saved).toEqual([]);
   });
 
-  it("passes the input tenantId to every page fetch", async () => {
+  it("fetches every page URL of the input in order", async () => {
     const pageUrls = ["https://www.example.com/a", "https://example.org/b"];
     const fetchPage = new PagesImportPagePort({
       [pageUrls[0] ?? ""]: legacyPage("A"),
@@ -104,9 +104,7 @@ describe("runDataImport with generalized pages", () => {
       },
       input(pageUrls),
     );
-    expect(fetchPage.calls).toEqual(
-      pageUrls.map((url) => ({ url, tenantId: "tenant-1" })),
-    );
+    expect(fetchPage.calls).toEqual(pageUrls.map((url) => ({ url })));
   });
 
   it("keeps the import id format for a page that yields exactly one row", async () => {

@@ -84,7 +84,6 @@ export const dependencies = (environment: Environment) => ({
     productionPasswordHasher,
   ),
   passwordHasher: productionPasswordHasher,
-  pageStorage: new R2FileStorage(environment.FILES),
   importedRows: new D1ImportedRowRepository(environment.DB),
   spotSupportRequests: new D1SpotSupportRequestRepository(environment.DB),
   aiUsage: new D1AiUsageRepository(environment.DB),

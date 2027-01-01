@@ -14,7 +14,6 @@ import { sessionTokenHash } from "../domain/session/sessionTokenHash";
 import { checkSourceUrl } from "../domain/source/SourceUrl";
 import { acceptAccountInvitation } from "../domain/usecase/AccountInvitationAccept";
 import { runDataImport } from "../domain/usecase/DataImportRun";
-import { runPageKeyMigration } from "../domain/usecase/PageKeyMigrationRun";
 import { askQuestion } from "../domain/usecase/QuestionAsk";
 import { resolveSpotSupportRequest } from "../domain/usecase/SpotSupportRequestResolve";
 import { finishSsoLogin } from "../domain/usecase/SsoLoginFinish";
@@ -1549,30 +1548,6 @@ export const createWorkerApp = (
       occurredAt: now(),
     });
     return c.json({ invitationUrl: `/invitations/${token}` }, 201);
-  });
-  app.post("/api/admin/page-key-migration", async (c) => {
-    const a = await auth(c.req.raw);
-    if (a.response) return a.response;
-    if (!a.identity.user.isSuperAdmin)
-      return jsonError("FORBIDDEN", "SuperAdmin required", 403);
-    const input = await bodyOf(c.req.raw);
-    const result = await runPageKeyMigration(
-      {
-        dataSources: {
-          listAll: async () =>
-            (await dependencies.dataSources.listAll()).map((source) => ({
-              id: source.id,
-              tenantId: source.tenantId,
-              urls: source.urls ?? [],
-              sourceUrl: source.sourceUrl,
-            })),
-        },
-        storage: dependencies.pageStorage,
-        imports: dependencies.imports,
-      },
-      { apply: input.apply === true },
-    );
-    return c.json({ result });
   });
   app.all("/api/admin/tenants", async (c) => {
     const a = await auth(c.req.raw);

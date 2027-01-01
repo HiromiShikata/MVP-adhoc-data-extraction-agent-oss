@@ -1,4 +1,3 @@
-import { legacyPageKey, tenantPageKey } from "../../domain/import/pageKey";
 import { isIpAddress } from "../../domain/source/internalIpAddress";
 import { checkResolvedAddresses } from "../../domain/source/resolvedAddressCheck";
 import { checkSourceUrl } from "../../domain/source/SourceUrl";
@@ -6,7 +5,7 @@ import type { ImportPagePort } from "../../domain/usecase/adapter-interface/impo
 import type { HostResolverPort } from "../../domain/usecase/adapter-interface/network/HostResolverPort";
 import type { FileStoragePort } from "../../domain/usecase/adapter-interface/storage/FileStoragePort";
 
-export { legacyPageKey, tenantPageKey };
+const pageKey = (url: string): string => `pages/${encodeURIComponent(url)}`;
 
 const maxRedirects = 5;
 
@@ -37,7 +36,7 @@ export class HttpImportPage implements ImportPagePort {
       (generalized ? fetchWithoutFollowingRedirects : fetchFollowingRedirects);
   }
 
-  async fetchPage(url: string, tenantId: string): Promise<string> {
+  async fetchPage(url: string): Promise<string> {
     if (!this.generalized) return this.fetchLegacyPage(url);
     let currentUrl = requireSourceUrl(url);
     for (let redirectCount = 0; ; redirectCount += 1) {
@@ -54,11 +53,7 @@ export class HttpImportPage implements ImportPagePort {
         throw new Error(`Import page returned ${response.status}`);
       const html = await response.text();
       if (this.storage)
-        await this.storage.put(
-          tenantPageKey(tenantId, url),
-          html,
-          "text/html; charset=utf-8",
-        );
+        await this.storage.put(pageKey(url), html, "text/html; charset=utf-8");
       return html;
     }
   }
@@ -69,11 +64,7 @@ export class HttpImportPage implements ImportPagePort {
       throw new Error(`Import page returned ${response.status}`);
     const html = await response.text();
     if (this.storage)
-      await this.storage.put(
-        legacyPageKey(url),
-        html,
-        "text/html; charset=utf-8",
-      );
+      await this.storage.put(pageKey(url), html, "text/html; charset=utf-8");
     return html;
   }
 
