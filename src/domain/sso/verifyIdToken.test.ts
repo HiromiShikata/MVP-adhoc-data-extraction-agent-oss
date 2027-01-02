@@ -3,7 +3,6 @@ import type { OidcJwkSet } from "../usecase/adapter-interface/oidc/OidcProviderP
 import { verifyIdToken } from "./verifyIdToken";
 
 const encoder = new TextEncoder();
-// Generated once at load so that RSA key generation is not counted against each test's timeout.
 const keyPair = await crypto.subtle.generateKey(
   {
     name: "RSASSA-PKCS1-v1_5",
