@@ -86,6 +86,27 @@ class InMemoryAiUsageRepository implements AiUsageRepository {
   }
 }
 
+class ConcurrentReadAiUsageRepository extends InMemoryAiUsageRepository {
+  private readCount = 0;
+  private releaseSecondRead: (() => void) | null = null;
+  async spentUsdMicrosThisMonth(tenantId: string, monthIso: string) {
+    this.readCount += 1;
+    if (this.readCount === 1)
+      await new Promise<void>((resolve) => {
+        this.releaseSecondRead = resolve;
+        setTimeout(resolve, 100);
+      });
+    else if (this.readCount === 2) this.releaseSecondRead?.();
+    return this.records
+      .filter(
+        (record) =>
+          record.tenantId === tenantId &&
+          record.recordedAt.startsWith(monthIso.slice(0, 7)),
+      )
+      .reduce((total, record) => total + record.costUsdMicros, 0);
+  }
+}
+
 class InMemoryAiCapNoticeRepository implements AiCapNoticeRepository {
   readonly claims: { tenantId: string; monthIso: string; claimedAt: string }[] =
     [];
@@ -224,6 +245,21 @@ class SequencedModel implements ModelPort {
   }
 }
 
+class ConcurrentModel extends SequencedModel {
+  private startedCalls = 0;
+  private releaseFirstCall: (() => void) | null = null;
+  async converse(input: Parameters<ModelPort["converse"]>[0]) {
+    this.startedCalls += 1;
+    if (this.startedCalls === 1)
+      await new Promise<void>((resolve) => {
+        this.releaseFirstCall = resolve;
+        setTimeout(resolve, 100);
+      });
+    else if (this.startedCalls === 2) this.releaseFirstCall?.();
+    return super.converse(input);
+  }
+}
+
 const dataSource = (): DataSourceRecord => ({
   id: "source-1",
   tenantId: "tenant-1",
@@ -319,6 +355,48 @@ describe("askQuestion", () => {
     const noImportResult = await askQuestion(noImport, input);
     expect(noImportResult).toEqual({ ok: false, reason: "no_data_source" });
     expect(noImportModel.calls).toBe(0);
+  });
+
+  it("allows at most one concurrent question when the remaining cap fits one question", async () => {
+    const model = new ConcurrentModel([
+      turn([
+        {
+          id: "support-1",
+          name: "ask_spot_support",
+          input: { reason: "Needs help" },
+        },
+      ]),
+      turn([
+        {
+          id: "support-2",
+          name: "ask_spot_support",
+          input: { reason: "Needs help" },
+        },
+      ]),
+    ]);
+    const questionDeps = deps(model);
+    questionDeps.aiUsage = new ConcurrentReadAiUsageRepository();
+    const questionCost = usageCost;
+    const concurrentInput = {
+      ...input,
+      monthlyCapUsdMicros: questionCost,
+    };
+
+    await Promise.all([
+      askQuestion(questionDeps, concurrentInput),
+      askQuestion(questionDeps, {
+        ...concurrentInput,
+        questionId: "question-2",
+      }),
+    ]);
+
+    expect(model.calls).toBeLessThanOrEqual(1);
+    expect(
+      await (questionDeps.aiUsage as InMemoryAiUsageRepository).spentUsdMicrosThisMonth(
+        input.tenantId,
+        input.monthIso,
+      ),
+    ).toBeLessThanOrEqual(questionCost);
   });
 
   it("executes a guarded select, saves the answer, usage, and audit entry", async () => {

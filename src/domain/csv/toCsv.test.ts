@@ -25,4 +25,20 @@ describe("CSV serialization", () => {
       expect(toCsv(testCase.columns, testCase.rows)).toBe(testCase.expected);
     }
   });
+
+  it.each([
+    { value: "=1+1", expected: "'=1+1" },
+    { value: "+SUM(A1:A2)", expected: "'+SUM(A1:A2)" },
+    { value: "-10", expected: "'-10" },
+    { value: "@A1", expected: "'@A1" },
+    { value: "plain", expected: "plain" },
+    { value: null, expected: "" },
+    { value: undefined, expected: "" },
+  ])("neutralizes formula-like string values", ({ value, expected }) => {
+    expect(toCsv(["value"], [{ value }])).toBe(`value\r\n${expected}\r\n`);
+  });
+
+  it("keeps numeric negative values unchanged", () => {
+    expect(toCsv(["value"], [{ value: -3 }])).toBe("value\r\n-3\r\n");
+  });
 });

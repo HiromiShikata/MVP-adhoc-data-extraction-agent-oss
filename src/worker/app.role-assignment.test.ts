@@ -60,6 +60,20 @@ const createScenario = async (actor: "member" | "owner" | "super-admin") => {
     isOwner: false,
     grants: [],
   };
+  const grantLimitedRole = {
+    id: "role-grant-limited",
+    tenantId: tenant.id,
+    name: "Grant limited",
+    isOwner: false,
+    grants: [{ code: "roles.manage", dataSourceId: null }],
+  };
+  const actorGrantRole = {
+    id: "role-actor-grant",
+    tenantId: tenant.id,
+    name: "Actor grant",
+    isOwner: false,
+    grants: [{ code: "users.manage", dataSourceId: null }],
+  };
   const ownerRole = {
     id: "role-owner",
     tenantId: tenant.id,
@@ -76,6 +90,8 @@ const createScenario = async (actor: "member" | "owner" | "super-admin") => {
   };
   await dependencies.roles.save(actorRole);
   await dependencies.roles.save(normalRole);
+  await dependencies.roles.save(grantLimitedRole);
+  await dependencies.roles.save(actorGrantRole);
   await dependencies.roles.save(ownerRole);
   await dependencies.roles.save(foreignRole);
   await dependencies.roles.assign("role-actor", actorRole.id);
@@ -101,6 +117,79 @@ const actorCookie = async (
 };
 
 describe("role assignment tenant and ownership boundaries", () => {
+  it("rejects PATCH role assignment when the requested role grants an unheld permission", async () => {
+    const dependencies = await createScenario("member");
+    const cookie = await actorCookie(dependencies);
+    const usersBefore = JSON.stringify(dependencies.state.users);
+    const assignmentsBefore = JSON.stringify(dependencies.roles.assignments);
+
+    const response = await requestJson(
+      createWorkerApp(dependencies),
+      "/api/users/role-target",
+      {
+        method: "PATCH",
+        headers: { cookie },
+        body: { roleIds: ["role-grant-limited"] },
+      },
+    );
+
+    expect(response.status).toBe(403);
+    expect(JSON.stringify(dependencies.state.users)).toBe(usersBefore);
+    expect(JSON.stringify(dependencies.roles.assignments)).toBe(
+      assignmentsBefore,
+    );
+    expect(dependencies.state.invitations).toHaveLength(0);
+  });
+
+  it("rejects invitation creation when the requested role grants an unheld permission", async () => {
+    const dependencies = await createScenario("member");
+    const cookie = await actorCookie(dependencies);
+    const usersBefore = JSON.stringify(dependencies.state.users);
+    const assignmentsBefore = JSON.stringify(dependencies.roles.assignments);
+
+    const response = await requestJson(
+      createWorkerApp(dependencies),
+      "/api/invitations",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: {
+          email: "grant-limited-invite@example.invalid",
+          name: "Grant limited invite",
+          roleIds: ["role-grant-limited"],
+        },
+      },
+    );
+
+    expect(response.status).toBe(403);
+    expect(JSON.stringify(dependencies.state.users)).toBe(usersBefore);
+    expect(JSON.stringify(dependencies.roles.assignments)).toBe(
+      assignmentsBefore,
+    );
+    expect(dependencies.state.invitations).toHaveLength(0);
+  });
+
+  it("allows assigning a role whose grants are within the actor grants", async () => {
+    const dependencies = await createScenario("member");
+    const cookie = await actorCookie(dependencies);
+
+    const response = await requestJson(
+      createWorkerApp(dependencies),
+      "/api/users/role-target",
+      {
+        method: "PATCH",
+        headers: { cookie },
+        body: { roleIds: ["role-actor-grant"] },
+      },
+    );
+
+    expect(response.status).toBe(200);
+    expect(dependencies.roles.assignments).toContainEqual({
+      userId: "role-target",
+      roleId: "role-actor-grant",
+    });
+  });
+
   it.each([
     { endpoint: "user update", roleId: "role-foreign" },
     { endpoint: "invitation creation", roleId: "missing-role" },
