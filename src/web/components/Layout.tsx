@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { twoFactorEnabled } from "../twoFactorFeatureFlag";
 
 type Me = {
   name: string;
@@ -22,7 +23,7 @@ const settingsMenu = [
   ["ロール", "/settings/roles", "roles.manage"],
   ["テナント設定", "/settings/tenant", "tenant-settings.manage"],
 ] as const;
-export const Layout = ({ me, children }: { me: Me; children: ReactNode }) => {
+export const Layout = ({ me, children }: { me: Me; children?: ReactNode }) => {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
@@ -99,6 +100,15 @@ export const Layout = ({ me, children }: { me: Me; children: ReactNode }) => {
                 {label}
               </Link>
             ))}
+        {tenantSelected && twoFactorEnabled && (
+          <Link
+            className={linkClass("/settings/two-factor")}
+            to="/settings/two-factor"
+            onClick={() => setOpen(false)}
+          >
+            <i>•</i>二要素認証
+          </Link>
+        )}
         {tenantSelected && me.isSuperAdmin && (
           <Link className={linkClass("/admin/tenants")} to="/admin/tenants">
             <i>•</i>テナント一覧

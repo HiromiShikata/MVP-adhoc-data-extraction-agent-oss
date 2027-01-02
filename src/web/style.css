@@ -306,6 +306,119 @@ th {
 .login-card h1 {
   text-align: center;
 }
+.two-factor-settings h1,
+.two-factor-settings h2,
+.two-factor-challenge-card h1 {
+  font-weight: 700;
+}
+.two-factor-challenge-card h1 {
+  margin: 0 0 22px;
+}
+.account-box {
+  display: grid;
+  gap: 12px;
+  border: 1px solid #d5dbe8;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  overflow: hidden;
+}
+.account-box strong,
+.account-box span {
+  padding: 12px 14px;
+}
+.two-factor-challenge-card .account-box span {
+  padding-top: 8px;
+}
+.account-box strong {
+  background: #f5f7fb;
+}
+.two-factor-challenge-links {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+.link-button {
+  border: 0;
+  background: transparent;
+  color: #00e;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+}
+.two-factor-settings h1 {
+  margin-bottom: 40px;
+}
+.two-factor-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.two-factor-setup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.two-factor-setup-card h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.totp-qr {
+  align-self: center;
+  width: 180px;
+  height: 180px;
+}
+.totp-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.two-factor-setup-card code[data-testid="totp-secret"] {
+  background: #f0f2f7;
+  padding: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 24px;
+  background: #f0f2f7;
+  padding: 14px;
+}
+.recovery-actions {
+  display: flex;
+  gap: 10px;
+}
+.two-factor-disable-card {
+  max-width: 420px;
+  display: grid;
+  gap: 16px;
+}
+.two-factor-settings .two-factor-field,
+.two-factor-challenge-card .two-factor-field {
+  display: block;
+  width: 100%;
+  height: 55px;
+  margin: 6px 0 16px;
+  background: #fff;
+}
+.two-factor-challenge-card .two-factor-field {
+  margin-bottom: 28px;
+}
+.two-factor-settings .two-factor-submit,
+.two-factor-challenge-card .two-factor-submit {
+  font-weight: 700;
+}
+.two-factor-settings .two-factor-secondary {
+  background: #fff;
+  border: 1px solid #cbd2e0;
+  color: #1e2973;
+  font-weight: 700;
+}
+.login-card.two-factor-challenge-card .two-factor-challenge-links a {
+  color: #00e;
+  text-decoration: underline;
+}
 .login-card .button {
   width: 100%;
 }
@@ -391,6 +504,12 @@ th {
   }
   .card {
     padding: 16px;
+  }
+  .two-factor-cards {
+    grid-template-columns: 1fr;
+  }
+  .two-factor-settings h1 {
+    margin-bottom: 28px;
   }
 }
 @media (max-width: 700px) {

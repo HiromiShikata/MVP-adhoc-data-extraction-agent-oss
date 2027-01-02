@@ -10,6 +10,7 @@ The design notes are in [docs/design.md](docs/design.md) (in Japanese).
 - Data sources are web page URLs. Only URLs on the hosts allowed by configuration can be imported.
 - Imported rows are stored per tenant and queried with questions answered by an AI model. Each answer cites the rows it came from.
 - Single sign-on (OpenID Connect) and password login, with audit logs and operator error notices.
+- Optional two-factor authentication with recovery codes, off by default. SSO sign-ins are not asked for a two-factor code.
 
 ## Setup
 
@@ -30,6 +31,10 @@ Cloudflare bindings and credentials are supplied through environment variables a
 | `SES_REGION`, `SES_ENDPOINT`                                      | Worker variables                      | Amazon SES region and optional endpoint override.                                                                                           |
 | `WORKERS_AI_MODEL`, `GIT_COMMIT`                                  | Worker variables                      | AI model name, and the commit returned by `GET /api/health`.                                                                                |
 | `SSO_SECRET_ENCRYPTION_KEY`                                       | Secret                                | 32-byte key in base64 or base64url, used to encrypt SSO client secrets. SSO routes answer 503 until it is set.                              |
+| `TWO_FACTOR_ENABLED`                                              | Worker variable                       | Two-factor authentication is ON only when exactly `true`; the default is `false`. The web build reads the same value from `wrangler.toml`.  |
+| `VITE_TWO_FACTOR_ENABLED`                                         | Web build environment variable        | Optional override of `TWO_FACTOR_ENABLED` for the web build only.                                                                           |
+| `TOTP_ENCRYPTION_KEY`                                             | Secret                                | 32-byte key in base64, used to encrypt TOTP secrets. Set it before turning two-factor authentication on.                                    |
+| `E2E_TWO_FACTOR`, `E2E_EMAIL`, `E2E_PASSWORD`                     | End-to-end test only                  | `on` or `off` to match the target, and the account that `e2e/two-factor.spec.ts` signs in with.                                             |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`                      | Secrets                               | Credentials for sending mail through SES.                                                                                                   |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`                   | Environment and secret for deployment | Cloudflare account and API token used by Wrangler.                                                                                          |
 | `SES_TEST_ENDPOINT`                                               | Local only                            | Base URL of an SES-compatible server for the integration tests.                                                                             |

@@ -1,4 +1,5 @@
 import { WebCryptoSecretCipher } from "../adapter/crypto/WebCryptoSecretCipher";
+import { WebCryptoTotpSecretCipher } from "../adapter/crypto/WebCryptoTotpSecretCipher";
 import { HttpImportPage } from "../adapter/import/HttpImportPage";
 import { AmazonSesEmailSender } from "../adapter/mail/AmazonSesEmailSender";
 import { WorkersAiModel } from "../adapter/model/WorkersAiModel";
@@ -19,6 +20,7 @@ import { D1SsoLoginAttemptRepository } from "../adapter/repository/D1SsoLoginAtt
 import { D1TenantIdentityProviderRepository } from "../adapter/repository/D1TenantIdentityProviderRepository";
 import { D1TenantRepository } from "../adapter/repository/D1TenantRepository";
 import { D1TermRepository } from "../adapter/repository/D1TermRepository";
+import { D1TwoFactorRepository } from "../adapter/repository/D1TwoFactorRepository";
 import { D1UserRepository } from "../adapter/repository/D1UserRepository";
 import { D1SqlExecutor } from "../adapter/sql/D1SqlExecutor";
 import { FetchOidcProvider } from "../adapter/sso/FetchOidcProvider";
@@ -43,6 +45,8 @@ type Environment = {
   WORKERS_AI_MODEL?: string;
   GIT_COMMIT?: string;
   SSO_SECRET_ENCRYPTION_KEY?: string;
+  TOTP_ENCRYPTION_KEY: string;
+  TWO_FACTOR_ENABLED?: string;
   OPERATOR_EMAIL?: string;
   MAIL_FROM?: string;
   SES_REGION?: string;
@@ -72,6 +76,8 @@ export const dependencies = (
   { passwordHasher = productionPasswordHasher }: DependencyOverrides = {},
 ) => ({
   users: new D1UserRepository(environment.DB),
+  twoFactor: new D1TwoFactorRepository(environment.DB),
+  cipher: new WebCryptoTotpSecretCipher(environment.TOTP_ENCRYPTION_KEY),
   sessions: new D1SessionRepository(environment.DB),
   dataSources: new D1DataSourceRepository(environment.DB),
   questions: new D1QuestionRepository(environment.DB),
@@ -165,6 +171,7 @@ export const fetchWorker = (
       ...parseAllowedImportHosts(environment.ALLOWED_IMPORT_HOSTS),
     ],
     gitCommit: environment.GIT_COMMIT ?? "development",
+    twoFactorEnabled: environment.TWO_FACTOR_ENABLED === "true",
   }).fetch(request);
 
 export default {

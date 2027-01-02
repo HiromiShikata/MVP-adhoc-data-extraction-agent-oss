@@ -83,7 +83,11 @@ const migrationTableNames = new Set([
   "tenant_identity_providers",
   "tenants",
   "terms",
+  "two_factor_challenges",
+  "two_factor_lockouts",
+  "two_factor_recovery_codes",
   "user_roles",
+  "user_totp_secrets",
   "users",
 ]);
 

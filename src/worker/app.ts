@@ -9,6 +9,7 @@ import {
 } from "../domain/permission/permissionItems";
 import { sessionTokenHash } from "../domain/session/sessionTokenHash";
 import { acceptAccountInvitation } from "../domain/usecase/AccountInvitationAccept";
+import type { UserRecord } from "../domain/usecase/adapter-interface/repository/UserRepository";
 import { runDataImport } from "../domain/usecase/DataImportRun";
 import { askQuestion } from "../domain/usecase/QuestionAsk";
 import { resolveSpotSupportRequest } from "../domain/usecase/SpotSupportRequestResolve";
@@ -16,6 +17,23 @@ import { finishSsoLogin } from "../domain/usecase/SsoLoginFinish";
 import { startSsoLogin } from "../domain/usecase/SsoLoginStart";
 import { isPasswordLoginBlockedBySso } from "../domain/usecase/SsoPasswordLoginPolicy";
 import { saveTenantSsoSettings } from "../domain/usecase/TenantSsoSettingsSave";
+import {
+  confirmTwoFactorEnrollment,
+  disableTwoFactor,
+  startTwoFactorEnrollment,
+} from "../domain/usecase/TwoFactorEnrollment";
+import {
+  clearTwoFactorUserFailures,
+  isTwoFactorLockedOut,
+  recordTwoFactorUserFailure,
+} from "../domain/usecase/TwoFactorLockout";
+import {
+  completeTwoFactorChallenge,
+  issueTwoFactorChallenge,
+  recordTwoFactorChallengeFailure,
+  resolveTwoFactorChallenge,
+} from "../domain/usecase/TwoFactorLoginChallenge";
+import { verifyTwoFactorLogin } from "../domain/usecase/TwoFactorLoginVerify";
 import { loginUser } from "../domain/usecase/UserLogin";
 import { toPublicUser } from "../domain/user/toPublicUser";
 import type { WorkerDependencies } from "./index";
@@ -28,6 +46,7 @@ type Dependencies = WorkerDependencies & {
     ipAndEmail: RateLimitBinding;
     ip: RateLimitBinding;
   };
+  twoFactorEnabled?: boolean;
 };
 export type RateLimitBinding = {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -128,8 +147,19 @@ const changedFields = (
   }
   return changes;
 };
+const publicUserOf = (user: UserRecord): Omit<UserRecord, "passwordHash"> => {
+  const { passwordHash: _passwordHash, ...publicUser } = user;
+  return publicUser;
+};
 
 export const createWorkerApp = (dependencies: Dependencies) => {
+  if (!dependencies.twoFactor || !dependencies.cipher)
+    throw new Error(
+      "createWorkerApp requires the two-factor repository and the secret cipher",
+    );
+  const twoFactorRepository = dependencies.twoFactor;
+  const cipher = dependencies.cipher;
+  const twoFactorEnabled = dependencies.twoFactorEnabled ?? false;
   const app = new Hono();
   app.use("*", async (c, next) => {
     await next();
@@ -283,6 +313,39 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       return jsonError("INVALID_CREDENTIALS", "Login failed", 401);
     }
     const user = await dependencies.users.findById(result.userId);
+    if (
+      twoFactorEnabled &&
+      user &&
+      (await isTwoFactorLockedOut(
+        { twoFactor: twoFactorRepository },
+        { userId: result.userId, nowIso: now() },
+      ))
+    )
+      return jsonError(
+        "TWO_FACTOR_LOCKED",
+        "Too many failed two-factor attempts",
+        429,
+      );
+    const secret = twoFactorEnabled
+      ? await twoFactorRepository.findSecretByUserId(result.userId)
+      : null;
+    if (twoFactorEnabled && user && secret?.enabledAt) {
+      const challenge = await issueTwoFactorChallenge(
+        { twoFactor: twoFactorRepository },
+        {
+          userId: result.userId,
+          mode: "verify",
+          nowIso: now(),
+        },
+      );
+      return c.json({
+        twoFactor: {
+          mode: "verify",
+          challengeToken: challenge.token,
+          expiresAt: challenge.expiresAt,
+        },
+      });
+    }
     await dependencies.auditLogs.save({
       tenantId: user?.tenantId ?? null,
       userId: result.userId,
@@ -375,6 +438,90 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       },
     });
   });
+  const answerTwoFactorChallenge = async (request: Request) => {
+    const input = await bodyOf(request);
+    const token = String(input.challengeToken ?? "");
+    const challenge = await resolveTwoFactorChallenge(
+      { twoFactor: twoFactorRepository },
+      { token, nowIso: now() },
+    );
+    if (!challenge.ok || challenge.mode !== "verify")
+      return jsonError("INVALID_CHALLENGE", "Challenge is invalid", 401);
+    const user = await dependencies.users.findById(challenge.userId);
+    if (!user)
+      return jsonError("INVALID_CHALLENGE", "Challenge is invalid", 401);
+    const reservedAttempts = await recordTwoFactorUserFailure(
+      { twoFactor: twoFactorRepository },
+      { userId: challenge.userId, nowIso: now() },
+    );
+    if (reservedAttempts === null)
+      return jsonError(
+        "TWO_FACTOR_LOCKED",
+        "Too many failed two-factor attempts",
+        429,
+      );
+    const result = await verifyTwoFactorLogin(
+      { twoFactor: twoFactorRepository, cipher: cipher },
+      {
+        userId: challenge.userId,
+        code: String(input.code ?? ""),
+        nowUnixSeconds: Date.parse(now()) / 1000,
+        nowIso: now(),
+      },
+    );
+    if (!result.ok) {
+      await recordTwoFactorChallengeFailure(
+        { twoFactor: twoFactorRepository },
+        { token },
+      );
+      return jsonError(
+        "INVALID_TWO_FACTOR_CODE",
+        "Two-factor code is invalid",
+        401,
+      );
+    }
+    await clearTwoFactorUserFailures(
+      { twoFactor: twoFactorRepository },
+      { userId: challenge.userId },
+    );
+    await completeTwoFactorChallenge(
+      { twoFactor: twoFactorRepository },
+      { token },
+    );
+    await dependencies.auditLogs.save({
+      tenantId: user.tenantId,
+      userId: user.id,
+      action:
+        result.method === "recovery"
+          ? "two_factor.recovery_code.use"
+          : "auth.login.success",
+      detail: auditDetail("session", null, null),
+      occurredAt: now(),
+    });
+    const sessionToken = dependencies.tokens.next();
+    await dependencies.sessions.save(
+      await sessionTokenHash(sessionToken),
+      user.id,
+      new Date(Date.parse(now()) + 12 * 60 * 60 * 1000).toISOString(),
+    );
+    return new Response(
+      JSON.stringify({
+        user: publicUserOf(user),
+      }),
+      {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "set-cookie": `session=${sessionToken}; HttpOnly; Secure; SameSite=Lax; Path=/`,
+        },
+      },
+    );
+  };
+  if (twoFactorEnabled) {
+    app.post("/api/auth/two-factor/verify", (c) =>
+      answerTwoFactorChallenge(c.req.raw),
+    );
+  }
   app.post("/api/auth/logout", async (c) => {
     const cookie = c.req
       .header("cookie")
@@ -1187,6 +1334,115 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     );
     return result.ok ? c.json({ ok: true }) : plainError(result.reason, 400);
   });
+  if (twoFactorEnabled) {
+    app.get("/api/me/two-factor", async (c) => {
+      const a = await auth(c.req.raw);
+      if (a.response) return a.response;
+      const secret = await twoFactorRepository.findSecretByUserId(
+        a.identity.user.id,
+      );
+      return c.json({ enabled: Boolean(secret?.enabledAt) });
+    });
+    app.post("/api/me/two-factor/setup", async (c) => {
+      const a = await auth(c.req.raw);
+      if (a.response) return a.response;
+      const tenant = a.identity.tenant;
+      if (!tenant) return jsonError("NOT_FOUND", "Tenant not found", 404);
+      const result = await startTwoFactorEnrollment(
+        { twoFactor: twoFactorRepository, cipher: cipher },
+        {
+          userId: a.identity.user.id,
+          accountName: a.identity.user.email,
+          issuer: tenant.name,
+        },
+      );
+      if (!result.ok)
+        return jsonError(
+          "ALREADY_ENABLED",
+          "Two-factor is already enabled",
+          409,
+        );
+      return c.json({
+        secret: result.secret,
+        otpauthUri: result.otpauthUri,
+        recoveryCodes: result.recoveryCodes,
+      });
+    });
+    app.post("/api/me/two-factor/enable", async (c) => {
+      const a = await auth(c.req.raw);
+      if (a.response) return a.response;
+      const result = await confirmTwoFactorEnrollment(
+        { twoFactor: twoFactorRepository, cipher: cipher },
+        {
+          userId: a.identity.user.id,
+          code: String((await bodyOf(c.req.raw)).code ?? ""),
+          nowUnixSeconds: Date.parse(now()) / 1000,
+          nowIso: now(),
+        },
+      );
+      if (!result.ok)
+        return jsonError(
+          result.reason === "no_pending_enrollment"
+            ? "NO_PENDING_ENROLLMENT"
+            : result.reason === "locked"
+              ? "TWO_FACTOR_LOCKED"
+              : "INVALID_TWO_FACTOR_CODE",
+          result.reason === "locked"
+            ? "Too many failed two-factor attempts"
+            : "Two-factor code is invalid",
+          result.reason === "no_pending_enrollment"
+            ? 409
+            : result.reason === "locked"
+              ? 429
+              : 400,
+        );
+      await dependencies.auditLogs.save({
+        tenantId: tenantIdOf(a.identity),
+        userId: a.identity.user.id,
+        action: "two_factor.enable",
+        detail: a.identity.user.id,
+        occurredAt: now(),
+      });
+      return c.json({});
+    });
+    app.post("/api/me/two-factor/disable", async (c) => {
+      const a = await auth(c.req.raw);
+      if (a.response) return a.response;
+      const result = await disableTwoFactor(
+        { twoFactor: twoFactorRepository, cipher: cipher },
+        {
+          userId: a.identity.user.id,
+          code: String((await bodyOf(c.req.raw)).code ?? ""),
+          nowUnixSeconds: Date.parse(now()) / 1000,
+          nowIso: now(),
+        },
+      );
+      if (!result.ok)
+        return jsonError(
+          result.reason === "not_enabled"
+            ? "NOT_ENABLED"
+            : result.reason === "locked"
+              ? "TWO_FACTOR_LOCKED"
+              : "INVALID_TWO_FACTOR_CODE",
+          result.reason === "locked"
+            ? "Too many failed two-factor attempts"
+            : "Two-factor code is invalid",
+          result.reason === "not_enabled"
+            ? 409
+            : result.reason === "locked"
+              ? 429
+              : 400,
+        );
+      await dependencies.auditLogs.save({
+        tenantId: tenantIdOf(a.identity),
+        userId: a.identity.user.id,
+        action: "two_factor.disable",
+        detail: a.identity.user.id,
+        occurredAt: now(),
+      });
+      return new Response(null, { status: 204 });
+    });
+  }
   app.get("/api/tenant/settings", async (c) => {
     const a = await auth(c.req.raw, "tenant-settings.manage");
     if (a.response) return a.response;

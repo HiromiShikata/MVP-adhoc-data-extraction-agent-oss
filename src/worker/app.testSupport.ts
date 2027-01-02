@@ -1,3 +1,4 @@
+import { WebCryptoTotpSecretCipher } from "../adapter/crypto/WebCryptoTotpSecretCipher";
 import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
 import { InMemoryEmailSender } from "../domain/mail/InMemoryEmailSender";
 import { InMemoryOperatorErrorRecordRepository } from "../domain/operatorNotice/InMemoryOperatorErrorRecordRepository";
@@ -51,6 +52,12 @@ import type {
   TenantIdentityProviderRecord,
   TenantIdentityProviderRepository,
 } from "../domain/usecase/adapter-interface/repository/TenantIdentityProviderRepository";
+import type {
+  TwoFactorChallengeRecord,
+  TwoFactorLockoutRecord,
+  TwoFactorRepository,
+  UserTotpSecretRecord,
+} from "../domain/usecase/adapter-interface/repository/TwoFactorRepository";
 import type {
   UserRecord,
   UserRepository,
@@ -420,6 +427,69 @@ class MemoryRuleRepository implements RuleRepository {
     return this.records.filter((record) => record.tenantId === tenantId);
   }
 }
+class MemoryTwoFactorRepository implements TwoFactorRepository {
+  lockouts = new Map<string, TwoFactorLockoutRecord>();
+  async findLockout(userId: string) {
+    return this.lockouts.get(userId) ?? null;
+  }
+  lockCounts = new Map<string, number>();
+  async reserveTwoFactorAttempt(input: TwoFactorAttemptReservationInput) {
+    const current = this.lockouts.get(input.userId);
+    if (current?.lockedUntil && current.lockedUntil > input.nowIso) return null;
+    const failedAttempts = (current?.failedAttempts ?? 0) + 1;
+    const lockCount = this.lockCounts.get(input.userId) ?? 0;
+    const locks = failedAttempts >= input.maxAttempts;
+    this.lockCounts.set(input.userId, locks ? lockCount + 1 : lockCount);
+    this.lockouts.set(input.userId, {
+      userId: input.userId,
+      failedAttempts,
+      lockedUntil: locks
+        ? (input.lockedUntilCandidates[
+            Math.min(lockCount, input.lockedUntilCandidates.length - 1)
+          ] ?? null)
+        : (current?.lockedUntil ?? null),
+    });
+    return failedAttempts;
+  }
+  async clearLockout(userId: string) {
+    this.lockCounts.set(userId, 0);
+    this.lockouts.set(userId, { userId, failedAttempts: 0, lockedUntil: null });
+  }
+  readonly secrets = new Map<string, UserTotpSecretRecord>();
+  readonly recoveryCodes = new Map<string, Set<string>>();
+  readonly challenges = new Map<string, TwoFactorChallengeRecord>();
+  findSecretByUserId = async (userId: string) => {
+    return this.secrets.get(userId) ?? null;
+  };
+  saveSecret = async (record: UserTotpSecretRecord) => {
+    this.secrets.set(record.userId, { ...record });
+  };
+  deleteSecret = async (userId: string) => {
+    this.secrets.delete(userId);
+    this.recoveryCodes.delete(userId);
+  };
+  replaceRecoveryCodes = async (userId: string, codeHashes: string[]) => {
+    this.recoveryCodes.set(userId, new Set(codeHashes));
+  };
+  consumeRecoveryCode = async (userId: string, codeHash: string) => {
+    const codes = this.recoveryCodes.get(userId);
+    if (!codes?.has(codeHash)) return false;
+    codes.delete(codeHash);
+    return true;
+  };
+  saveChallenge = async (record: TwoFactorChallengeRecord) => {
+    this.challenges.set(record.tokenHash, record);
+  };
+  findChallengeByTokenHash = async (tokenHash: string) => {
+    return this.challenges.get(tokenHash) ?? null;
+  };
+  updateChallenge = async (record: TwoFactorChallengeRecord) => {
+    this.challenges.set(record.tokenHash, record);
+  };
+  deleteChallenge = async (tokenHash: string) => {
+    this.challenges.delete(tokenHash);
+  };
+}
 
 class MemoryTenantIdentityProviderRepository
   implements TenantIdentityProviderRepository
@@ -540,6 +610,9 @@ export const createInMemoryDependencies = () => {
     fetchJwks: async () => oidc.jwks,
     exchangeAuthorizationCode: async () => oidc.token,
   };
+  const cipher = new WebCryptoTotpSecretCipher(
+    btoa(String.fromCharCode(...new Uint8Array(32))),
+  );
   const dependencies = {
     state,
     users: new MemoryUserRepository(state.users),
@@ -569,6 +642,8 @@ export const createInMemoryDependencies = () => {
     ssoAttempts: new MemorySsoLoginAttemptRepository(state.ssoAttempts),
     oidc,
     secretCipher: new MemorySecretCipher(),
+    twoFactor: new MemoryTwoFactorRepository(),
+    cipher,
     operatorErrorRecords: new InMemoryOperatorErrorRecordRepository(),
     emailSender: new InMemoryEmailSender(),
     operatorEmail: null,
