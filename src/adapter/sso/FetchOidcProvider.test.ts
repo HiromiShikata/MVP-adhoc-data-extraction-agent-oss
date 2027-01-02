@@ -166,4 +166,26 @@ describe("FetchOidcProvider", () => {
       consoleError.mockRestore();
     }
   });
+  it("calls the fetch function with the global object as receiver, as workerd requires", async () => {
+    const requiresGlobalReceiver = function (this: unknown) {
+      if (this !== globalThis) throw new TypeError("Illegal invocation");
+      return Promise.resolve(
+        response({
+          issuer: "https://issuer.example",
+          authorization_endpoint: "https://issuer.example/auth",
+          token_endpoint: "https://issuer.example/token",
+          jwks_uri: "https://issuer.example/jwks",
+        }),
+      );
+    };
+    const provider = new FetchOidcProvider(requiresGlobalReceiver as typeof fetch);
+    await expect(
+      provider.discover("https://issuer.example"),
+    ).resolves.toEqual({
+      issuer: "https://issuer.example",
+      authorizationEndpoint: "https://issuer.example/auth",
+      tokenEndpoint: "https://issuer.example/token",
+      jwksUri: "https://issuer.example/jwks",
+    });
+  });
 });

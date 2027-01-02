@@ -23,7 +23,12 @@ const describeFailure = (
   return status === undefined ? name : `HTTP ${status}, ${name}`;
 };
 export class FetchOidcProvider implements OidcProviderPort {
-  constructor(private readonly fetchFunction: typeof fetch = fetch) {}
+  // workerd rejects a fetch whose receiver is not the global object with
+  // "Illegal invocation", and every call here passes the provider as `this`.
+  private readonly fetchFunction: typeof fetch;
+  constructor(fetchFunction: typeof fetch = fetch) {
+    this.fetchFunction = fetchFunction.bind(globalThis);
+  }
   async discover(issuer: string): Promise<OidcDiscoveryDocument | null> {
     let status: number | undefined;
     try {
