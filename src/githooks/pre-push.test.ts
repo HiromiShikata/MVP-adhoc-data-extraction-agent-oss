@@ -49,11 +49,11 @@ const scenarios: Scenario[] = [
     expectedLog: ["npm run lint", "npm run typecheck"],
   },
   {
-    name: "exits 0 without running any check when the push only deletes a branch",
+    name: "runs lint then typecheck and exits 0 when the push only deletes a branch",
     deleteOnly: true,
     failPattern: "",
     expectedExitNonZero: false,
-    expectedLog: [],
+    expectedLog: ["npm run lint", "npm run typecheck"],
   },
 ];
 

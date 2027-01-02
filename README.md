@@ -124,9 +124,7 @@ SUPERADMIN_EMAIL=<email> SUPERADMIN_NAME=<name> SUPERADMIN_PASSWORD=<password> n
 
 ## Pre-push gate
 
-The pre-push hook in `.githooks/pre-push` reads the refs being pushed from standard input. A push that only deletes a branch exits `0` at once, without running any check.
-
-Otherwise the hook runs, in order:
+The pre-push hook in `.githooks/pre-push` runs, in order:
 
 1. `npm run lint`
 2. `npm run typecheck`
