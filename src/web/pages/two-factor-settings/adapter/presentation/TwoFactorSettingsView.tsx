@@ -44,9 +44,10 @@ export const TwoFactorSettingsView = ({
   onDisable,
 }: TwoFactorSettingsViewProps) => {
   const [code, setCode] = useState("");
+  const enabled = status?.enabled;
   useEffect(() => {
-    if (status?.enabled) setCode("");
-  }, [status?.enabled]);
+    if (enabled !== undefined) setCode("");
+  }, [enabled]);
   if (!status) return <p>読み込み中…</p>;
   if (status.enabled)
     return (
