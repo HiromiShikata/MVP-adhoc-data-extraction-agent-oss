@@ -44,10 +44,9 @@ describe("FetchOidcProvider on workerd", { timeout: 30_000 }, () => {
     );
     await writeFile(
       configPath,
-      [
-        'name = "oidc-provider"',
-        'compatibility_date = "2026-12-01"',
-      ].join("\n"),
+      ['name = "oidc-provider"', 'compatibility_date = "2026-12-01"'].join(
+        "\n",
+      ),
     );
     await writeFile(
       scriptPath,
