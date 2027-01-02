@@ -230,6 +230,7 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         return jsonError("FORBIDDEN", "Owner role requires an Owner", 403);
     }
     if (
+      !actor.isSuperAdmin &&
       roles.some((role) =>
         (role?.grants ?? []).some(
           (grant) => !canPerform(actorGrants, grant.code, grant.dataSourceId),

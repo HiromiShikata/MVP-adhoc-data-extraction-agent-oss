@@ -379,4 +379,32 @@ describe("role assignment is limited to the actor's own grants", () => {
     expect(response.status).toBe(201);
     expect(dependencies.state.invitations).toHaveLength(1);
   });
+
+  it("allows a super admin to invite a user with a role whose grants the super admin lacks", async () => {
+    const dependencies = await createScenario("super-admin");
+    for (const role of delegationRoles)
+      await dependencies.roles.save({
+        ...role,
+        tenantId: tenant.id,
+        isOwner: false,
+      });
+    const cookie = await actorCookie(dependencies, "super-admin");
+
+    const response = await requestJson(
+      createWorkerApp(dependencies),
+      "/api/invitations",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: {
+          email: "super-admin-invitee@example.invalid",
+          name: "Super admin invitee",
+          roleIds: ["role-needs-roles-manage"],
+        },
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(dependencies.state.invitations).toHaveLength(1);
+  });
 });
