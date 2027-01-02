@@ -398,6 +398,43 @@ describe("askQuestion", () => {
     ).toBeLessThanOrEqual(questionCost);
   });
 
+  it("keeps concurrent questions within the cap when one model call costs more than the minimum charge", async () => {
+    const expensiveUsage = {
+      inputTokens: 1000,
+      cacheReadTokens: 0,
+      outputTokens: 0,
+    };
+    const expensiveSupportTurn = (id: string): ModelTurn => ({
+      ...turn([
+        { id, name: "ask_spot_support", input: { reason: "Needs help" } },
+      ]),
+      usage: expensiveUsage,
+    });
+    const model = new ConcurrentModel([
+      expensiveSupportTurn("support-1"),
+      expensiveSupportTurn("support-2"),
+    ]);
+    const questionDeps = deps(model);
+    questionDeps.aiUsage = new ConcurrentReadAiUsageRepository();
+    const cap = usdMicrosForUsage(expensiveUsage);
+
+    await Promise.all([
+      askQuestion(questionDeps, { ...input, monthlyCapUsdMicros: cap }),
+      askQuestion(questionDeps, {
+        ...input,
+        monthlyCapUsdMicros: cap,
+        questionId: "question-2",
+      }),
+    ]);
+
+    expect(model.calls).toBeLessThanOrEqual(1);
+    expect(
+      await (
+        questionDeps.aiUsage as InMemoryAiUsageRepository
+      ).spentUsdMicrosThisMonth(input.tenantId, input.monthIso),
+    ).toBeLessThanOrEqual(cap);
+  });
+
   it("executes a guarded select, saves the answer, usage, and audit entry", async () => {
     const model = new SequencedModel([
       turn([
