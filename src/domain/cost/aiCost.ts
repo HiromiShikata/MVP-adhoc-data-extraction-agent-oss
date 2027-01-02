@@ -25,10 +25,6 @@ export const usdMicrosForUsage = (usage: AiUsage): number => {
 
 export const MAX_OUTPUT_TOKENS_PER_MODEL_CALL = 4096;
 
-// Each token of a byte-level tokenizer covers at least one UTF-8 byte, so the
-// byte length of the serialized request bounds its input tokens from above.
-// The per-entry and fixed terms cover the chat template tokens that the bytes
-// do not include.
 const TEMPLATE_TOKENS_PER_ENTRY = 32;
 const TEMPLATE_TOKENS_FIXED = 512;
 

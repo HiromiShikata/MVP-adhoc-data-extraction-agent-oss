@@ -57,7 +57,6 @@ type AskResult =
         | "row_limit_exceeded";
     };
 
-// Reserve the worst-case cost of each model call before it starts; the final usage settles the reservation.
 const fallbackReservations = new WeakMap<object, Map<string, number>>();
 
 const tools: ModelTool[] = [
