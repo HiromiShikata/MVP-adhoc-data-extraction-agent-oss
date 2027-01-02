@@ -1,5 +1,8 @@
+import { DatabaseSync } from "node:sqlite";
+import type { D1Database } from "@cloudflare/workers-types";
 import { describe, expect, it, vi } from "vitest";
-import { usdMicrosForUsage } from "../cost/aiCost";
+import { maxUsdMicrosOfModelCall, usdMicrosForUsage } from "../cost/aiCost";
+import { D1AiUsageRepository } from "../../adapter/repository/D1AiUsageRepository";
 import type {
   EmailMessage,
   EmailSender,
@@ -316,6 +319,97 @@ const input = {
   monthlyCapUsdMicros: 1_000_000,
   tenantNotifyEmail: null,
 };
+
+const createD1UsageDatabase = (): D1Database => {
+  const database = new DatabaseSync(":memory:");
+  database.exec(
+    "CREATE TABLE ai_usage ( id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, question_id TEXT, cost_usd_micros INTEGER NOT NULL, recorded_at TEXT NOT NULL )",
+  );
+  return {
+    prepare(sql: string) {
+      return {
+        bind(...values: unknown[]) {
+          const statement = database.prepare(sql);
+          return {
+            async first<T>() {
+              return (statement.get(...values) as T | undefined) ?? null;
+            },
+            async run() {
+              const result = statement.run(...values);
+              return {
+                success: true,
+                meta: {
+                  changes: Number(result.changes),
+                  last_row_id: Number(result.lastInsertRowid),
+                  duration: 0,
+                  rows_read: 0,
+                  rows_written: Number(result.changes),
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  } as unknown as D1Database;
+};
+
+const worstCaseCallCost = async () => {
+  const model = new SequencedModel([
+    turn([{ id: "support", name: "ask_spot_support", input: { reason: "help" } }]),
+  ]);
+  const calibration = deps(model);
+  await askQuestion(calibration, { ...input, monthlyCapUsdMicros: 100_000_000 });
+  const request = model.inputs[0];
+  if (!request) throw new Error("calibration did not call the model");
+  return maxUsdMicrosOfModelCall(request);
+};
+
+const modelTurnAtLeastCost = (id: string, costUsdMicros: number): ModelTurn => ({
+  ...turn([{ id, name: "ask_spot_support", input: { reason: "help" } }]),
+  usage: {
+    inputTokens: 0,
+    cacheReadTokens: 0,
+    outputTokens: Math.floor(costUsdMicros / 0.75),
+  },
+});
+
+class InterleavingD1AiUsageRepository extends D1AiUsageRepository {
+  private firstSettleReached: (() => void) | null = null;
+  private resolveReleaseFirstSettle: (() => void) | null = null;
+  private readonly firstSettleReachedPromise: Promise<void>;
+  private readonly releaseFirstSettlePromise: Promise<void>;
+  private firstSettle = true;
+
+  constructor(database: D1Database) {
+    super(database);
+    this.firstSettleReachedPromise = new Promise((resolve) => {
+      this.firstSettleReached = resolve;
+    });
+    this.releaseFirstSettlePromise = new Promise((resolve) => {
+      this.resolveReleaseFirstSettle = resolve;
+    });
+  }
+
+  async settle(input: Parameters<D1AiUsageRepository["settle"]>[0]) {
+    await super.settle(input);
+    if (this.firstSettle) {
+      this.firstSettle = false;
+      this.firstSettleReached?.();
+      await new Promise<void>((resolve) => {
+        this.releaseFirstSettlePromise.then(resolve);
+      });
+    }
+  }
+
+  async waitForFirstSettle() {
+    await this.firstSettleReachedPromise;
+  }
+
+  releaseFirstSettle() {
+    this.resolveReleaseFirstSettle?.();
+  }
+}
 const answerModel = () =>
   new SequencedModel([
     turn([
@@ -959,5 +1053,63 @@ describe("askQuestion", () => {
         },
       },
     });
+  });
+
+  it("keeps recorded D1 usage within a one-call cap when the next question follows completion", async () => {
+    const cap = await worstCaseCallCost();
+    const model = new SequencedModel([
+      modelTurnAtLeastCost("support-1", cap),
+      modelTurnAtLeastCost("support-2", cap),
+    ]);
+    const questionDeps = deps(model);
+    const database = createD1UsageDatabase();
+    questionDeps.aiUsage = new D1AiUsageRepository(database);
+    const cappedInput = { ...input, monthlyCapUsdMicros: cap };
+
+    await askQuestion(questionDeps, cappedInput);
+    const secondResult = await askQuestion(questionDeps, {
+      ...cappedInput,
+      questionId: "question-2",
+    });
+
+    expect(secondResult).toEqual({ ok: false, reason: "cost_cap_reached" });
+    expect(model.calls).toBe(1);
+    await expect(
+      questionDeps.aiUsage.spentUsdMicrosThisMonth(
+        input.tenantId,
+        input.monthIso,
+      ),
+    ).resolves.toBeLessThanOrEqual(cap);
+  });
+
+  it("keeps concurrent D1 questions within a one-call cap across settlement and recording", async () => {
+    const cap = await worstCaseCallCost();
+    const model = new SequencedModel([
+      modelTurnAtLeastCost("support-1", cap),
+      modelTurnAtLeastCost("support-2", cap),
+    ]);
+    const questionDeps = deps(model);
+    const repository = new InterleavingD1AiUsageRepository(
+      createD1UsageDatabase(),
+    );
+    questionDeps.aiUsage = repository;
+    const cappedInput = { ...input, monthlyCapUsdMicros: cap };
+    const firstQuestion = askQuestion(questionDeps, cappedInput);
+    await repository.waitForFirstSettle();
+    const secondQuestion = askQuestion(questionDeps, {
+      ...cappedInput,
+      questionId: "question-2",
+    });
+    await secondQuestion;
+    repository.releaseFirstSettle();
+    await firstQuestion;
+
+    expect(model.calls).toBeLessThanOrEqual(1);
+    await expect(
+      questionDeps.aiUsage.spentUsdMicrosThisMonth(
+        input.tenantId,
+        input.monthIso,
+      ),
+    ).resolves.toBeLessThanOrEqual(cap);
   });
 });
