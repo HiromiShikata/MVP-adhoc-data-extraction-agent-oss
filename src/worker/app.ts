@@ -133,7 +133,11 @@ export const createWorkerApp = (dependencies: Dependencies) => {
   const app = new Hono();
   app.use("*", async (c, next) => {
     await next();
-    if (c.res.status >= 400 && c.res.status < 500) {
+    if (
+      c.res.status >= 400 &&
+      c.res.status < 500 &&
+      (await userFor(c.req.raw))
+    ) {
       await dependencies.operatorErrorRecords.save({
         id: dependencies.ids.next(),
         occurredAt: now(),
@@ -227,6 +231,22 @@ export const createWorkerApp = (dependencies: Dependencies) => {
         !actorRoles.some((role) => role.tenantId === tenantId && role.isOwner)
       )
         return jsonError("FORBIDDEN", "Owner role requires an Owner", 403);
+    }
+    if (!actor.isSuperAdmin) {
+      const actorRoles = await dependencies.roles.listForUser(actor.id);
+      const actorGrants = actorRoles.flatMap((role) => role.grants);
+      if (
+        roles.some(
+          (role) =>
+            role &&
+            !role.isOwner &&
+            role.grants.some(
+              (grant) =>
+                !canPerform(actorGrants, grant.code, grant.dataSourceId),
+            ),
+        )
+      )
+        return jsonError("FORBIDDEN", "Permission required", 403);
     }
     return null;
   };
