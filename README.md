@@ -122,6 +122,21 @@ The script reads `SUPERADMIN_EMAIL`, `SUPERADMIN_NAME`, and `SUPERADMIN_PASSWORD
 SUPERADMIN_EMAIL=<email> SUPERADMIN_NAME=<name> SUPERADMIN_PASSWORD=<password> npm run create-super-admin -- --env staging
 ```
 
+## Pre-push gate
+
+The pre-push hook in `.githooks/pre-push` reads the refs being pushed from standard input. A push that only deletes a branch exits `0` at once, without running any check.
+
+Otherwise the hook runs, in order:
+
+1. `npm run lint`
+2. `npm run typecheck`
+
+A failing lint or typecheck stops the push with a non-zero exit status. The hook runs no tests.
+
+The `ci` job of `.github/workflows/ci.yml` runs the tests affected by the change on every pull request, with `npx vitest run --changed`. A pull request is complete only when its `ci` job passes on the latest head commit. To run the tests related to a change before pushing, run `npx vitest related --run {changed files}` by hand.
+
+Do not bypass the hook with `--no-verify`.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
