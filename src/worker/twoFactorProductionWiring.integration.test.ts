@@ -73,6 +73,7 @@ const productionDependencies = (database: D1Database) =>
     AI: { run: async () => ({}) } as never,
     FILES: {} as never,
     TOTP_ENCRYPTION_KEY: btoa(String.fromCharCode(...new Uint8Array(32))),
+    ALLOW_UNLIMITED_ENTRY_FOR_LOCAL_DEVELOPMENT: "true",
   });
 
 const productionApp = (database: D1Database) =>

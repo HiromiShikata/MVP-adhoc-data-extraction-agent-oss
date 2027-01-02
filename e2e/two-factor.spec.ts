@@ -76,7 +76,12 @@ test("enrolls, verifies, uses recovery codes, and disables two-factor authentica
     .getByLabel("確認コード（6 桁）またはリカバリーコード")
     .fill(recoveryCodes[2] as string);
   await page.getByRole("button", { name: "解除" }).click();
-  await expect(page.getByText("認証アプリを登録")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "1 認証アプリで読み取る" }),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel("確認コード（6 桁）", { exact: true }),
+  ).toHaveValue("");
 
   await page.getByRole("button", { name: "ログアウト" }).click();
   await page.getByLabel("メールアドレス").fill(owner.email);

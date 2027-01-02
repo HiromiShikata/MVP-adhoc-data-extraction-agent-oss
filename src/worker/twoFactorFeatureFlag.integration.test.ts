@@ -135,6 +135,7 @@ const environmentWith = (database: D1Database, flag: string | undefined) => ({
   AI: { run: async () => ({}) },
   FILES: {},
   TOTP_ENCRYPTION_KEY: encryptionKeyBase64,
+  ALLOW_UNLIMITED_ENTRY_FOR_LOCAL_DEVELOPMENT: "true",
   ...(flag === undefined ? {} : { [flagName]: flag }),
 });
 

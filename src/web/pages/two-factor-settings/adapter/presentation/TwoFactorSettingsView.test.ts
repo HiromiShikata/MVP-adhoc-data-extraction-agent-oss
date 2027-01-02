@@ -1,9 +1,33 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const reactHookState = vi.hoisted(() => ({
+  code: "",
+  effect: undefined as (() => void) | undefined,
+  setCode: vi.fn(),
+}));
+
+vi.mock("react", async () => {
+  const actual = await vi.importActual<typeof import("react")>("react");
+  return {
+    ...actual,
+    useEffect: (effect: () => void) => {
+      reactHookState.effect = effect;
+    },
+    useState: () => [reactHookState.code, reactHookState.setCode],
+  };
+});
+
 import { TwoFactorSettingsView } from "./TwoFactorSettingsView";
 
 describe("TwoFactorSettingsView", () => {
+  beforeEach(() => {
+    reactHookState.code = "";
+    reactHookState.effect = undefined;
+    reactHookState.setCode.mockReset();
+  });
+
   it("renders the QR target, grouped key, ten recovery codes, and actions", () => {
     const markup = renderToStaticMarkup(
       createElement(TwoFactorSettingsView, {
@@ -54,5 +78,27 @@ describe("TwoFactorSettingsView", () => {
     );
     expect(markup).toContain("確認コード（6 桁）またはリカバリーコード");
     expect(markup).toContain("解除");
+  });
+
+  it("clears a recovery code when the view returns to enrollment", () => {
+    reactHookState.code = "a7k2-9mzq";
+
+    renderToStaticMarkup(
+      createElement(TwoFactorSettingsView, {
+        status: { enabled: false },
+        setup: {
+          secret: "JBSWY3DPEHPK3PXP",
+          otpauthUri: "otpauth://totp/example",
+          recoveryCodes: [],
+        },
+        error: "",
+        onEnable: () => undefined,
+        onDisable: () => undefined,
+      } as never),
+    );
+
+    reactHookState.effect?.();
+
+    expect(reactHookState.setCode).toHaveBeenCalledWith("");
   });
 });
