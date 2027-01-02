@@ -88,6 +88,7 @@ export class WorkersAiModel implements ModelPort {
           parameters: tool.inputSchema,
         },
       })),
+      max_tokens: input.maxOutputTokens,
     })) as AiResponse;
     const response = result.response ?? {};
     const choice = result.choices?.[0];

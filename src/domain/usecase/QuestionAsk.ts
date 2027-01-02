@@ -1,5 +1,10 @@
 import { checkResult } from "../answer/resultCheck";
-import { canStartQuestion, usdMicrosForUsage } from "../cost/aiCost";
+import {
+  canStartQuestion,
+  MAX_OUTPUT_TOKENS_PER_MODEL_CALL,
+  maxUsdMicrosOfModelCall,
+  usdMicrosForUsage,
+} from "../cost/aiCost";
 import type { EmailSender } from "../mail/EmailSender";
 import { notifyOperatorImmediately } from "../operatorNotice/notifyOperator";
 import { guardSelectSql } from "../sql/sqlGuard";
@@ -52,8 +57,7 @@ type AskResult =
         | "row_limit_exceeded";
     };
 
-const MINIMUM_AI_CALL_COST_USD_MICROS = 13;
-// Reserve the minimum charge for each model call; the final usage settles the reservation.
+// Reserve the worst-case cost of each model call before it starts; the final usage settles the reservation.
 const fallbackReservations = new WeakMap<object, Map<string, number>>();
 
 const tools: ModelTool[] = [
@@ -252,13 +256,15 @@ export const askQuestion = async (
   let invalidQuery = false;
   let modelWasCalled = false;
   let reservedAmountUsdMicros = 0;
-  const reserveModelCall = async (): Promise<boolean> => {
+  const reserveModelCall = async (
+    amountUsdMicros: number,
+  ): Promise<boolean> => {
     if (dependencies.aiUsage.reserve)
       return dependencies.aiUsage.reserve({
         tenantId: input.tenantId,
         questionId: input.questionId,
         monthIso: input.monthIso,
-        amountUsdMicros: MINIMUM_AI_CALL_COST_USD_MICROS,
+        amountUsdMicros,
         capUsdMicros: input.monthlyCapUsdMicros,
         recordedAt: input.nowIso,
       });
@@ -269,13 +275,10 @@ export const askQuestion = async (
     }
     const key = `${input.tenantId}:${input.monthIso}`;
     const held = reservations.get(key) ?? 0;
-    if (
-      spent + held + MINIMUM_AI_CALL_COST_USD_MICROS >
-      input.monthlyCapUsdMicros
-    )
+    if (spent + held + amountUsdMicros > input.monthlyCapUsdMicros)
       return false;
-    reservations.set(key, held + MINIMUM_AI_CALL_COST_USD_MICROS);
-    reservedAmountUsdMicros += MINIMUM_AI_CALL_COST_USD_MICROS;
+    reservations.set(key, held + amountUsdMicros);
+    reservedAmountUsdMicros += amountUsdMicros;
     return true;
   };
   const createSpotSupport = async (reason: string): Promise<AskResult> => {
@@ -293,13 +296,17 @@ export const askQuestion = async (
   };
   try {
     for (let turnNumber = 0; turnNumber < 8; turnNumber += 1) {
-      if (!(await reserveModelCall())) return reportCostCapReached();
-      modelWasCalled = true;
-      const turn = await dependencies.model.converse({
-        systemPrompt: `回答は必ず日本語で書き、登録された用語とルールを適用する。使った定義も必ず日本語で記述する。回答、定義、整備依頼の理由を含むすべての自然言語出力は日本語にする。Answer questions using only the exposed imported_rows table. Its available columns are row_key, store_name, address, street_address, telephone, postal_code, prefecture, city, monthly_fee, source_url, import_id, executed_at, and fields_json. Use only these exact English column names in SQL and in submit_answer.columns; never use Japanese column names. Address is the complete store street address. Every number must come from query results. For numeric ordering of monthly_fee, use CAST(monthly_fee AS INTEGER). If the requested fact is not represented by these available columns, call ask_spot_support with a concise reason instead of inventing a value. Always use exactly one SELECT that returns every row the whole request asks for; for several requested items, use IN or OR in that single query. Do not run one SELECT per item. Always use run_select before submit_answer. After receiving query rows, submit_answer with the exact returned column names. If you run another run_select, its result replaces the previous result and the final answer is based only on the last query, so re-run one combined SELECT containing every requested item before submit_answer. Terms: ${dependencies.terms ? (await dependencies.terms.listByTenant(input.tenantId)).map((term) => `${term.name}=${term.definition}`).join("; ") : ""} Rules: ${dependencies.rules ? (await dependencies.rules.listByTenant(input.tenantId)).map((rule) => rule.description).join("; ") : ""}`,
+      const systemPrompt = `回答は必ず日本語で書き、登録された用語とルールを適用する。使った定義も必ず日本語で記述する。回答、定義、整備依頼の理由を含むすべての自然言語出力は日本語にする。Answer questions using only the exposed imported_rows table. Its available columns are row_key, store_name, address, street_address, telephone, postal_code, prefecture, city, monthly_fee, source_url, import_id, executed_at, and fields_json. Use only these exact English column names in SQL and in submit_answer.columns; never use Japanese column names. Address is the complete store street address. Every number must come from query results. For numeric ordering of monthly_fee, use CAST(monthly_fee AS INTEGER). If the requested fact is not represented by these available columns, call ask_spot_support with a concise reason instead of inventing a value. Always use exactly one SELECT that returns every row the whole request asks for; for several requested items, use IN or OR in that single query. Do not run one SELECT per item. Always use run_select before submit_answer. After receiving query rows, submit_answer with the exact returned column names. If you run another run_select, its result replaces the previous result and the final answer is based only on the last query, so re-run one combined SELECT containing every requested item before submit_answer. Terms: ${dependencies.terms ? (await dependencies.terms.listByTenant(input.tenantId)).map((term) => `${term.name}=${term.definition}`).join("; ") : ""} Rules: ${dependencies.rules ? (await dependencies.rules.listByTenant(input.tenantId)).map((rule) => rule.description).join("; ") : ""}`;
+      const request = {
+        systemPrompt,
         messages,
         tools,
-      });
+        maxOutputTokens: MAX_OUTPUT_TOKENS_PER_MODEL_CALL,
+      };
+      if (!(await reserveModelCall(maxUsdMicrosOfModelCall(request))))
+        return reportCostCapReached();
+      modelWasCalled = true;
+      const turn = await dependencies.model.converse(request);
       totalCostUsdMicros += usdMicrosForUsage(turn.usage);
       const toolCall = turn.toolCalls[0];
       if (!toolCall) continue;
