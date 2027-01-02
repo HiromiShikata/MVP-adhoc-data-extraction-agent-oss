@@ -137,13 +137,18 @@ describe("worker HTTP API acceptance", () => {
 
   it("records a 4xx response without request body or cookie text", async () => {
     const dependencies = await prepared();
+    const cookie = await loggedIn(dependencies);
     const response = await requestJson(
       createWorkerApp(dependencies),
       "/api/sources?secret=request-body",
       {
         method: "POST",
-        headers: { cookie: "session=private-cookie" },
-        body: { password: "private-body" },
+        headers: { cookie },
+        body: {
+          name: "Stores",
+          urls: ["https://example.com/evil"],
+          password: "private-body",
+        },
       },
     );
     expect(response.status).toBeGreaterThanOrEqual(400);
@@ -155,7 +160,7 @@ describe("worker HTTP API acceptance", () => {
     expect(record?.detail).toContain("POST");
     expect(record?.detail).toContain(String(response.status));
     expect(record?.detail).not.toContain("private-body");
-    expect(record?.detail).not.toContain("private-cookie");
+    expect(record?.detail).not.toContain(cookie);
   });
 
   it("keeps the original 500 when serverError notification fails", async () => {

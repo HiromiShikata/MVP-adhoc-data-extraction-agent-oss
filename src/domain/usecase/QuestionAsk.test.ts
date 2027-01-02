@@ -1,5 +1,8 @@
+import { DatabaseSync } from "node:sqlite";
+import type { D1Database } from "@cloudflare/workers-types";
 import { describe, expect, it, vi } from "vitest";
-import { usdMicrosForUsage } from "../cost/aiCost";
+import { D1AiUsageRepository } from "../../adapter/repository/D1AiUsageRepository";
+import { maxUsdMicrosOfModelCall, usdMicrosForUsage } from "../cost/aiCost";
 import type {
   EmailMessage,
   EmailSender,
@@ -81,8 +84,65 @@ class InMemoryAiUsageRepository implements AiUsageRepository {
   ) {
     this.records.push({ tenantId, questionId, costUsdMicros, recordedAt });
   }
+  async reserve(input: Parameters<AiUsageRepository["reserve"]>[0]) {
+    const held = this.records
+      .filter(
+        (record) =>
+          record.tenantId === input.tenantId &&
+          record.recordedAt.startsWith(input.monthIso.slice(0, 7)),
+      )
+      .reduce((total, record) => total + record.costUsdMicros, 0);
+    if (this.spent + held + input.amountUsdMicros > input.capUsdMicros)
+      return false;
+    this.records.push({
+      tenantId: input.tenantId,
+      questionId: input.questionId,
+      costUsdMicros: input.amountUsdMicros,
+      recordedAt: input.recordedAt,
+    });
+    return true;
+  }
+  async settle(input: Parameters<AiUsageRepository["settle"]>[0]) {
+    const matchingIndexes = this.records
+      .map((record, index) => ({ record, index }))
+      .filter(
+        ({ record }) =>
+          record.tenantId === input.tenantId &&
+          record.questionId === input.questionId &&
+          record.recordedAt.startsWith(input.monthIso.slice(0, 7)),
+      )
+      .map(({ index }) => index);
+    const firstIndex = matchingIndexes[0];
+    if (firstIndex === undefined) return;
+    const firstRecord = this.records[firstIndex];
+    if (!firstRecord) return;
+    firstRecord.costUsdMicros = input.costUsdMicros;
+    for (const index of matchingIndexes.slice(1).reverse())
+      this.records.splice(index, 1);
+  }
   async spentUsdMicrosThisMonth() {
     return this.spent;
+  }
+}
+
+class ConcurrentReadAiUsageRepository extends InMemoryAiUsageRepository {
+  private readCount = 0;
+  private releaseSecondRead: (() => void) | null = null;
+  async spentUsdMicrosThisMonth(tenantId: string, monthIso: string) {
+    this.readCount += 1;
+    if (this.readCount === 1)
+      await new Promise<void>((resolve) => {
+        this.releaseSecondRead = resolve;
+        setTimeout(resolve, 100);
+      });
+    else if (this.readCount === 2) this.releaseSecondRead?.();
+    return this.records
+      .filter(
+        (record) =>
+          record.tenantId === tenantId &&
+          record.recordedAt.startsWith(monthIso.slice(0, 7)),
+      )
+      .reduce((total, record) => total + record.costUsdMicros, 0);
   }
 }
 
@@ -224,6 +284,21 @@ class SequencedModel implements ModelPort {
   }
 }
 
+class ConcurrentModel extends SequencedModel {
+  private startedCalls = 0;
+  private releaseFirstCall: (() => void) | null = null;
+  async converse(input: Parameters<ModelPort["converse"]>[0]) {
+    this.startedCalls += 1;
+    if (this.startedCalls === 1)
+      await new Promise<void>((resolve) => {
+        this.releaseFirstCall = resolve;
+        setTimeout(resolve, 100);
+      });
+    else if (this.startedCalls === 2) this.releaseFirstCall?.();
+    return super.converse(input);
+  }
+}
+
 const dataSource = (): DataSourceRecord => ({
   id: "source-1",
   tenantId: "tenant-1",
@@ -280,6 +355,105 @@ const input = {
   monthlyCapUsdMicros: 1_000_000,
   tenantNotifyEmail: null,
 };
+
+const createD1UsageDatabase = (): D1Database => {
+  const database = new DatabaseSync(":memory:");
+  database.exec(
+    "CREATE TABLE ai_usage ( id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, question_id TEXT, cost_usd_micros INTEGER NOT NULL, recorded_at TEXT NOT NULL )",
+  );
+  return {
+    prepare(sql: string) {
+      return {
+        bind(...values: unknown[]) {
+          const statement = database.prepare(sql);
+          return {
+            async first<T>() {
+              return (statement.get(...values) as T | undefined) ?? null;
+            },
+            async run() {
+              const result = statement.run(...values);
+              return {
+                success: true,
+                meta: {
+                  changes: Number(result.changes),
+                  last_row_id: Number(result.lastInsertRowid),
+                  duration: 0,
+                  rows_read: 0,
+                  rows_written: Number(result.changes),
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  } as unknown as D1Database;
+};
+
+const worstCaseCallCost = async () => {
+  const model = new SequencedModel([
+    turn([
+      { id: "support", name: "ask_spot_support", input: { reason: "help" } },
+    ]),
+  ]);
+  const calibration = deps(model);
+  await askQuestion(calibration, {
+    ...input,
+    monthlyCapUsdMicros: 100_000_000,
+  });
+  const request = model.inputs[0];
+  if (!request) throw new Error("calibration did not call the model");
+  return maxUsdMicrosOfModelCall(request);
+};
+
+const modelTurnAtLeastCost = (
+  id: string,
+  costUsdMicros: number,
+): ModelTurn => ({
+  ...turn([{ id, name: "ask_spot_support", input: { reason: "help" } }]),
+  usage: {
+    inputTokens: 0,
+    cacheReadTokens: 0,
+    outputTokens: Math.floor(costUsdMicros / 0.75),
+  },
+});
+
+class InterleavingD1AiUsageRepository extends D1AiUsageRepository {
+  private firstSettleReached: (() => void) | null = null;
+  private resolveReleaseFirstSettle: (() => void) | null = null;
+  private readonly firstSettleReachedPromise: Promise<void>;
+  private readonly releaseFirstSettlePromise: Promise<void>;
+  private firstSettle = true;
+
+  constructor(database: D1Database) {
+    super(database);
+    this.firstSettleReachedPromise = new Promise((resolve) => {
+      this.firstSettleReached = resolve;
+    });
+    this.releaseFirstSettlePromise = new Promise((resolve) => {
+      this.resolveReleaseFirstSettle = resolve;
+    });
+  }
+
+  async settle(input: Parameters<D1AiUsageRepository["settle"]>[0]) {
+    await super.settle(input);
+    if (this.firstSettle) {
+      this.firstSettle = false;
+      this.firstSettleReached?.();
+      await new Promise<void>((resolve) => {
+        this.releaseFirstSettlePromise.then(resolve);
+      });
+    }
+  }
+
+  async waitForFirstSettle() {
+    await this.firstSettleReachedPromise;
+  }
+
+  releaseFirstSettle() {
+    this.resolveReleaseFirstSettle?.();
+  }
+}
 const answerModel = () =>
   new SequencedModel([
     turn([
@@ -319,6 +493,84 @@ describe("askQuestion", () => {
     const noImportResult = await askQuestion(noImport, input);
     expect(noImportResult).toEqual({ ok: false, reason: "no_data_source" });
     expect(noImportModel.calls).toBe(0);
+  });
+
+  it("allows at most one concurrent question when the remaining cap fits one question", async () => {
+    const model = new ConcurrentModel([
+      turn([
+        {
+          id: "support-1",
+          name: "ask_spot_support",
+          input: { reason: "Needs help" },
+        },
+      ]),
+      turn([
+        {
+          id: "support-2",
+          name: "ask_spot_support",
+          input: { reason: "Needs help" },
+        },
+      ]),
+    ]);
+    const questionDeps = deps(model);
+    questionDeps.aiUsage = new ConcurrentReadAiUsageRepository();
+    const questionCost = usageCost;
+    const concurrentInput = {
+      ...input,
+      monthlyCapUsdMicros: questionCost,
+    };
+
+    await Promise.all([
+      askQuestion(questionDeps, concurrentInput),
+      askQuestion(questionDeps, {
+        ...concurrentInput,
+        questionId: "question-2",
+      }),
+    ]);
+
+    expect(model.calls).toBeLessThanOrEqual(1);
+    expect(
+      await (
+        questionDeps.aiUsage as InMemoryAiUsageRepository
+      ).spentUsdMicrosThisMonth(input.tenantId, input.monthIso),
+    ).toBeLessThanOrEqual(questionCost);
+  });
+
+  it("keeps concurrent questions within the cap when one model call costs more than the minimum charge", async () => {
+    const expensiveUsage = {
+      inputTokens: 1000,
+      cacheReadTokens: 0,
+      outputTokens: 0,
+    };
+    const expensiveSupportTurn = (id: string): ModelTurn => ({
+      ...turn([
+        { id, name: "ask_spot_support", input: { reason: "Needs help" } },
+      ]),
+      usage: expensiveUsage,
+    });
+    const model = new ConcurrentModel([
+      expensiveSupportTurn("support-1"),
+      expensiveSupportTurn("support-2"),
+    ]);
+    const questionDeps = deps(model);
+    questionDeps.aiUsage = new ConcurrentReadAiUsageRepository();
+    const cap = usdMicrosForUsage(expensiveUsage);
+
+    await Promise.all([
+      askQuestion(questionDeps, { ...input, monthlyCapUsdMicros: cap }),
+      askQuestion(questionDeps, {
+        ...input,
+        monthlyCapUsdMicros: cap,
+        questionId: "question-2",
+      }),
+    ]);
+
+    expect(model.calls).toBeLessThanOrEqual(1);
+    expect(
+      await (
+        questionDeps.aiUsage as InMemoryAiUsageRepository
+      ).spentUsdMicrosThisMonth(input.tenantId, input.monthIso),
+    ).toBeLessThanOrEqual(cap);
   });
 
   it("executes a guarded select, saves the answer, usage, and audit entry", async () => {
@@ -845,5 +1097,63 @@ describe("askQuestion", () => {
         },
       },
     });
+  });
+
+  it("keeps recorded D1 usage within a one-call cap when the next question follows completion", async () => {
+    const cap = await worstCaseCallCost();
+    const model = new SequencedModel([
+      modelTurnAtLeastCost("support-1", cap),
+      modelTurnAtLeastCost("support-2", cap),
+    ]);
+    const questionDeps = deps(model);
+    const database = createD1UsageDatabase();
+    questionDeps.aiUsage = new D1AiUsageRepository(database);
+    const cappedInput = { ...input, monthlyCapUsdMicros: cap };
+
+    await askQuestion(questionDeps, cappedInput);
+    const secondResult = await askQuestion(questionDeps, {
+      ...cappedInput,
+      questionId: "question-2",
+    });
+
+    expect(secondResult).toEqual({ ok: false, reason: "cost_cap_reached" });
+    expect(model.calls).toBe(1);
+    await expect(
+      questionDeps.aiUsage.spentUsdMicrosThisMonth(
+        input.tenantId,
+        input.monthIso,
+      ),
+    ).resolves.toBeLessThanOrEqual(cap);
+  });
+
+  it("keeps concurrent D1 questions within a one-call cap across settlement and recording", async () => {
+    const cap = await worstCaseCallCost();
+    const model = new SequencedModel([
+      modelTurnAtLeastCost("support-1", cap),
+      modelTurnAtLeastCost("support-2", cap),
+    ]);
+    const questionDeps = deps(model);
+    const repository = new InterleavingD1AiUsageRepository(
+      createD1UsageDatabase(),
+    );
+    questionDeps.aiUsage = repository;
+    const cappedInput = { ...input, monthlyCapUsdMicros: cap };
+    const firstQuestion = askQuestion(questionDeps, cappedInput);
+    await repository.waitForFirstSettle();
+    const secondQuestion = askQuestion(questionDeps, {
+      ...cappedInput,
+      questionId: "question-2",
+    });
+    await secondQuestion;
+    repository.releaseFirstSettle();
+    await firstQuestion;
+
+    expect(model.calls).toBeLessThanOrEqual(1);
+    await expect(
+      questionDeps.aiUsage.spentUsdMicrosThisMonth(
+        input.tenantId,
+        input.monthIso,
+      ),
+    ).resolves.toBeLessThanOrEqual(cap);
   });
 });

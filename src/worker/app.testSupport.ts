@@ -299,6 +299,44 @@ class MemoryAiUsageRepository implements AiUsageRepository {
       recordedAt: string;
     }[],
   ) {}
+  async reserve(input: {
+    tenantId: string;
+    questionId: string;
+    monthIso: string;
+    amountUsdMicros: number;
+    capUsdMicros: number;
+    recordedAt: string;
+  }) {
+    const spent = this.records
+      .filter(
+        (record) =>
+          record.tenantId === input.tenantId &&
+          record.recordedAt.startsWith(input.monthIso.slice(0, 7)),
+      )
+      .reduce((total, record) => total + record.costUsdMicros, 0);
+    if (spent + input.amountUsdMicros > input.capUsdMicros) return false;
+    this.records.push({
+      tenantId: input.tenantId,
+      questionId: input.questionId,
+      costUsdMicros: input.amountUsdMicros,
+      recordedAt: input.recordedAt,
+    });
+    return true;
+  }
+  async settle(input: {
+    tenantId: string;
+    questionId: string;
+    monthIso: string;
+    costUsdMicros: number;
+  }) {
+    for (const record of this.records)
+      if (
+        record.tenantId === input.tenantId &&
+        record.questionId === input.questionId &&
+        record.recordedAt.startsWith(input.monthIso.slice(0, 7))
+      )
+        record.costUsdMicros = 0;
+  }
   async record(
     tenantId: string,
     questionId: string,

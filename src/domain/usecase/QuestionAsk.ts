@@ -1,5 +1,10 @@
 import { checkResult } from "../answer/resultCheck";
-import { canStartQuestion, usdMicrosForUsage } from "../cost/aiCost";
+import {
+  canStartQuestion,
+  MAX_OUTPUT_TOKENS_PER_MODEL_CALL,
+  maxUsdMicrosOfModelCall,
+  usdMicrosForUsage,
+} from "../cost/aiCost";
 import type { EmailSender } from "../mail/EmailSender";
 import { notifyOperatorImmediately } from "../operatorNotice/notifyOperator";
 import { guardSelectSql } from "../sql/sqlGuard";
@@ -131,12 +136,7 @@ export const askQuestion = async (
     input.tenantId,
     input.monthIso,
   );
-  if (
-    !canStartQuestion({
-      spentUsdMicros: spent,
-      capUsdMicros: input.monthlyCapUsdMicros,
-    })
-  ) {
+  const reportCostCapReached = async (): Promise<AskResult> => {
     if (!dependencies.aiCapNoticeRepository)
       return { ok: false, reason: "cost_cap_reached" };
     const reportNoticeFailure = async (detail: string): Promise<void> => {
@@ -203,9 +203,7 @@ export const askQuestion = async (
             await reportNoticeFailure(
               `AI cap notice delivery failed for tenant ${input.tenantId} in ${input.monthIso}; failed recipients: ${failedRecipients.join(", ")}`,
             );
-          } else if (recipients.length === 0) {
-            await releaseClaim();
-          }
+          } else if (recipients.length === 0) await releaseClaim();
         } catch (ownerListError) {
           await releaseClaim();
           console.error(ownerListError);
@@ -215,7 +213,14 @@ export const askQuestion = async (
       console.error(noticeError);
     }
     return { ok: false, reason: "cost_cap_reached" };
-  }
+  };
+  if (
+    !canStartQuestion({
+      spentUsdMicros: spent,
+      capUsdMicros: input.monthlyCapUsdMicros,
+    })
+  )
+    return reportCostCapReached();
   const sources = await dependencies.dataSources.listByTenant(input.tenantId);
   const activeSource = sources.find((source) => !source.stopped);
   if (!activeSource) return { ok: false, reason: "no_data_source" };
@@ -247,6 +252,18 @@ export const askQuestion = async (
   let executedQuery = false;
   let invalidQuery = false;
   let modelWasCalled = false;
+  const reserveModelCall = async (
+    amountUsdMicros: number,
+  ): Promise<boolean> => {
+    return dependencies.aiUsage.reserve({
+      tenantId: input.tenantId,
+      questionId: input.questionId,
+      monthIso: input.monthIso,
+      amountUsdMicros,
+      capUsdMicros: input.monthlyCapUsdMicros,
+      recordedAt: input.nowIso,
+    });
+  };
   const createSpotSupport = async (reason: string): Promise<AskResult> => {
     const request: SpotSupportRequestRecord = {
       id: `${input.questionId}-spot-support`,
@@ -262,12 +279,17 @@ export const askQuestion = async (
   };
   try {
     for (let turnNumber = 0; turnNumber < 8; turnNumber += 1) {
-      modelWasCalled = true;
-      const turn = await dependencies.model.converse({
-        systemPrompt: `回答は必ず日本語で書き、登録された用語とルールを適用する。使った定義も必ず日本語で記述する。回答、定義、整備依頼の理由を含むすべての自然言語出力は日本語にする。Answer questions using only the exposed imported_rows table. Its available columns are row_key, store_name, address, street_address, telephone, postal_code, prefecture, city, monthly_fee, source_url, import_id, executed_at, and fields_json. Use only these exact English column names in SQL and in submit_answer.columns; never use Japanese column names. Address is the complete store street address. Every number must come from query results. For numeric ordering of monthly_fee, use CAST(monthly_fee AS INTEGER). If the requested fact is not represented by these available columns, call ask_spot_support with a concise reason instead of inventing a value. Always use exactly one SELECT that returns every row the whole request asks for; for several requested items, use IN or OR in that single query. Do not run one SELECT per item. Always use run_select before submit_answer. After receiving query rows, submit_answer with the exact returned column names. If you run another run_select, its result replaces the previous result and the final answer is based only on the last query, so re-run one combined SELECT containing every requested item before submit_answer. Terms: ${dependencies.terms ? (await dependencies.terms.listByTenant(input.tenantId)).map((term) => `${term.name}=${term.definition}`).join("; ") : ""} Rules: ${dependencies.rules ? (await dependencies.rules.listByTenant(input.tenantId)).map((rule) => rule.description).join("; ") : ""}`,
+      const systemPrompt = `回答は必ず日本語で書き、登録された用語とルールを適用する。使った定義も必ず日本語で記述する。回答、定義、整備依頼の理由を含むすべての自然言語出力は日本語にする。Answer questions using only the exposed imported_rows table. Its available columns are row_key, store_name, address, street_address, telephone, postal_code, prefecture, city, monthly_fee, source_url, import_id, executed_at, and fields_json. Use only these exact English column names in SQL and in submit_answer.columns; never use Japanese column names. Address is the complete store street address. Every number must come from query results. For numeric ordering of monthly_fee, use CAST(monthly_fee AS INTEGER). If the requested fact is not represented by these available columns, call ask_spot_support with a concise reason instead of inventing a value. Always use exactly one SELECT that returns every row the whole request asks for; for several requested items, use IN or OR in that single query. Do not run one SELECT per item. Always use run_select before submit_answer. After receiving query rows, submit_answer with the exact returned column names. If you run another run_select, its result replaces the previous result and the final answer is based only on the last query, so re-run one combined SELECT containing every requested item before submit_answer. Terms: ${dependencies.terms ? (await dependencies.terms.listByTenant(input.tenantId)).map((term) => `${term.name}=${term.definition}`).join("; ") : ""} Rules: ${dependencies.rules ? (await dependencies.rules.listByTenant(input.tenantId)).map((rule) => rule.description).join("; ") : ""}`;
+      const request = {
+        systemPrompt,
         messages,
         tools,
-      });
+        maxOutputTokens: MAX_OUTPUT_TOKENS_PER_MODEL_CALL,
+      };
+      if (!(await reserveModelCall(maxUsdMicrosOfModelCall(request))))
+        return reportCostCapReached();
+      modelWasCalled = true;
+      const turn = await dependencies.model.converse(request);
       totalCostUsdMicros += usdMicrosForUsage(turn.usage);
       const toolCall = turn.toolCalls[0];
       if (!toolCall) continue;
@@ -393,11 +415,11 @@ export const askQuestion = async (
     return { ok: false, reason: "turn_limit_exceeded" };
   } finally {
     if (modelWasCalled)
-      await dependencies.aiUsage.record(
-        input.tenantId,
-        input.questionId,
-        totalCostUsdMicros,
-        input.nowIso,
-      );
+      await dependencies.aiUsage.settle({
+        tenantId: input.tenantId,
+        questionId: input.questionId,
+        monthIso: input.monthIso,
+        costUsdMicros: totalCostUsdMicros,
+      });
   }
 };

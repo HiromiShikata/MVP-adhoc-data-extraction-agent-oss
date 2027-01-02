@@ -31,5 +31,6 @@ export interface ModelPort {
     systemPrompt: string;
     messages: ModelMessage[];
     tools: ModelTool[];
+    maxOutputTokens: number;
   }): Promise<ModelTurn>;
 }

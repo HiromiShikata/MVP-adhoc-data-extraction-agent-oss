@@ -62,6 +62,33 @@ const loggedIn = async (
 const sessionCookieValue = (cookie: string) => cookie.slice("session=".length);
 
 describe("worker authentication and user data security", () => {
+  it("does not record an operator error for an unauthenticated 4xx response", async () => {
+    const dependencies = await prepared();
+
+    const response = await requestJson(
+      createWorkerApp(dependencies),
+      "/api/users",
+    );
+
+    expect(response.status).toBe(401);
+    expect(dependencies.operatorErrorRecords.records).toHaveLength(0);
+  });
+
+  it("records an operator error for an authenticated 4xx response", async () => {
+    const dependencies = await prepared();
+    const app = createWorkerApp(dependencies);
+    const cookie = await loggedIn(dependencies, app);
+
+    const response = await requestJson(app, "/api/users/security-user", {
+      method: "PATCH",
+      headers: { cookie },
+      body: { roleIds: ["missing-role"] },
+    });
+
+    expect(response.status).toBe(403);
+    expect(dependencies.operatorErrorRecords.records).toHaveLength(1);
+  });
+
   it("returns users without password hashes to a user manager", async () => {
     const dependencies = await prepared();
     const app = createWorkerApp(dependencies);

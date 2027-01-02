@@ -1,6 +1,9 @@
 const csvField = (value: unknown): string => {
   if (value === null || value === undefined) return "";
-  const text = String(value);
+  const text =
+    typeof value === "string" && /^[=+\-@]/.test(value)
+      ? `'${value}`
+      : String(value);
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 
