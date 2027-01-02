@@ -28,11 +28,15 @@ type Scenario = {
 
 const scenarios: Scenario[] = [
   {
-    name: "runs lint then typecheck and exits 0 when both pass",
+    name: "runs lint, typecheck and changed tests and exits 0 when all pass",
     deleteOnly: false,
     failPattern: "",
     expectedExitNonZero: false,
-    expectedLog: ["npm run lint", "npm run typecheck"],
+    expectedLog: [
+      "npm run lint",
+      "npm run typecheck",
+      "npx vitest run --changed origin/main",
+    ],
   },
   {
     name: "stops before typecheck and exits non-zero when lint fails",
@@ -49,11 +53,26 @@ const scenarios: Scenario[] = [
     expectedLog: ["npm run lint", "npm run typecheck"],
   },
   {
-    name: "runs lint then typecheck and exits 0 when the push only deletes a branch",
+    name: "exits non-zero when the changed tests fail",
+    deleteOnly: false,
+    failPattern: "npx vitest run --changed origin/main",
+    expectedExitNonZero: true,
+    expectedLog: [
+      "npm run lint",
+      "npm run typecheck",
+      "npx vitest run --changed origin/main",
+    ],
+  },
+  {
+    name: "runs lint, typecheck and changed tests and exits 0 when the push only deletes a branch",
     deleteOnly: true,
     failPattern: "",
     expectedExitNonZero: false,
-    expectedLog: ["npm run lint", "npm run typecheck"],
+    expectedLog: [
+      "npm run lint",
+      "npm run typecheck",
+      "npx vitest run --changed origin/main",
+    ],
   },
 ];
 

@@ -128,12 +128,11 @@ The pre-push hook in `.githooks/pre-push` runs, in order:
 
 1. `npm run lint`
 2. `npm run typecheck`
+3. `npx vitest run --changed origin/main`, which runs only the test files affected by the diff against `origin/main`
 
-A failing lint or typecheck stops the push with a non-zero exit status. The hook runs no tests.
+A failing step stops the push with a non-zero exit status. The hook runs at most 2 test workers, so that it passes on a loaded machine without a per-test timeout increase or retries.
 
-The `ci` job of `.github/workflows/ci.yml` runs the tests affected by the change on every pull request, with `npx vitest run --changed`. A pull request is complete only when its `ci` job passes on the latest head commit. To run the tests related to a change before pushing, run `npx vitest related --run {changed files}` by hand.
-
-Do not bypass the hook with `--no-verify`.
+The `ci` job of `.github/workflows/ci.yml` runs the tests affected by the change on every pull request. Do not bypass the hook with `--no-verify`.
 
 ## License
 
