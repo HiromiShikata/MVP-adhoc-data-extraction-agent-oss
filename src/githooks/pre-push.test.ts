@@ -103,8 +103,6 @@ const runHook = (scenario: Scenario): { status: number; log: string[] } => {
     stdinPath,
     `refs/heads/feature ${localSha} refs/heads/feature ${SOME_SHA}\n`,
   );
-  // The hook does not read stdin, so a pipe written by the parent can hit EPIPE
-  // under load; a file descriptor gives the hook its refs without a race.
   const stdinFd = openSync(stdinPath, "r");
   const result = spawnSync("sh", [hookPath], {
     cwd: root,
