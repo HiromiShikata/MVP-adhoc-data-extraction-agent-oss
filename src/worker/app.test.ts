@@ -623,6 +623,110 @@ describe("worker HTTP API acceptance", () => {
     ]);
   });
 
+  it.each([
+    {
+      field: "terms",
+      body: {
+        terms: [{ name: "active member", definition: "A current member" }],
+      },
+    },
+    {
+      field: "rules",
+      body: { rules: [{ description: "Prefer the latest import" }] },
+    },
+  ])(
+    "refuses a $field change from an actor without rules-and-terms.manage, and keeps the request open",
+    async ({ body }) => {
+      const dependencies = await prepared();
+      await dependencies.users.save({
+        id: "handler-1",
+        tenantId: tenant.id,
+        email: "handler@example.invalid",
+        displayName: "Handler",
+        passwordHash: await testPasswordHasher.hashPassword("correct-password"),
+        isSuperAdmin: false,
+        suspended: false,
+      });
+      await dependencies.roles.save({
+        id: "role-handler",
+        tenantId: tenant.id,
+        name: "Handler",
+        isOwner: false,
+        grants: [{ code: "spot-support.handle", dataSourceId: null }],
+      });
+      await dependencies.roles.assign("handler-1", "role-handler");
+      const cookie = await loggedIn(dependencies, "handler@example.invalid");
+      await dependencies.spotSupportRequests.save({
+        id: "support-guarded",
+        tenantId: tenant.id,
+        questionId: "question-1",
+        reason: "ambiguous",
+        status: "open",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+
+      const response = await requestJson(
+        createWorkerApp(dependencies),
+        "/api/spot-support-requests/support-guarded",
+        {
+          method: "PATCH",
+          headers: { cookie },
+          body: { resolution: "Use active members", ...body },
+        },
+      );
+
+      expect(response.status).toBe(403);
+      expect(dependencies.state.terms).toHaveLength(0);
+      expect(dependencies.state.rules).toHaveLength(0);
+      expect(
+        (await dependencies.spotSupportRequests.findById("support-guarded"))
+          ?.status,
+      ).toBe("open");
+    },
+  );
+
+  it("lets an actor with only spot-support.handle resolve a request that changes no term or rule", async () => {
+    const dependencies = await prepared();
+    await dependencies.users.save({
+      id: "handler-2",
+      tenantId: tenant.id,
+      email: "handler-2@example.invalid",
+      displayName: "Handler",
+      passwordHash: await testPasswordHasher.hashPassword("correct-password"),
+      isSuperAdmin: false,
+      suspended: false,
+    });
+    await dependencies.roles.save({
+      id: "role-handler-2",
+      tenantId: tenant.id,
+      name: "Handler",
+      isOwner: false,
+      grants: [{ code: "spot-support.handle", dataSourceId: null }],
+    });
+    await dependencies.roles.assign("handler-2", "role-handler-2");
+    const cookie = await loggedIn(dependencies, "handler-2@example.invalid");
+    await dependencies.spotSupportRequests.save({
+      id: "support-plain",
+      tenantId: tenant.id,
+      questionId: "question-1",
+      reason: "ambiguous",
+      status: "open",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+
+    const response = await requestJson(
+      createWorkerApp(dependencies),
+      "/api/spot-support-requests/support-plain",
+      {
+        method: "PATCH",
+        headers: { cookie },
+        body: { resolution: "Answered once", terms: [], rules: [] },
+      },
+    );
+
+    expect(response.status).toBe(200);
+  });
+
   it("returns 200 after resolving support and includes the term and rule in the next prompt", async () => {
     const dependencies = await prepared();
     const cookie = await loggedIn(dependencies);

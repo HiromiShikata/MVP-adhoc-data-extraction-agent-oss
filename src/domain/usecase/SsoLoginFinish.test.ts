@@ -112,6 +112,7 @@ const attemptFor = async (
   tenantId: "tenant-1",
   nonce: "nonce-1",
   codeVerifier: "verifier",
+  bindingHash: await hash("binding-1"),
   expiresAt,
 });
 const baseOidc: OidcProviderPort = {
@@ -179,12 +180,16 @@ const signedOidc = async (email: string): Promise<OidcProviderPort> => {
     exchangeAuthorizationCode: async () => ({ idToken }),
   };
 };
-const callbackInput = (state: string) => ({
+const callbackInput = (
+  state: string,
+  bindingToken: string | null = "binding-1",
+) => ({
   state,
   code: "code",
   redirectUri: "https://app.example/callback",
   nowIso: "2026-01-01T00:00:00.000Z",
   nowEpochSeconds: 100,
+  bindingToken,
 });
 const member: UserRecord = {
   id: "user-1",
@@ -282,6 +287,7 @@ describe("finishSsoLogin", () => {
                   ? "state-3"
                   : "state-4",
           code: "code",
+          bindingToken: "binding-1",
           redirectUri: "https://app.example/callback",
           nowIso: "2026-01-01T00:00:00.000Z",
           nowEpochSeconds: 100,
@@ -360,6 +366,41 @@ describe("finishSsoLogin", () => {
       action: "sso.login.success",
     });
     expect(JSON.stringify(audit.records)).not.toContain("plain-secret");
+  });
+  it("refuses a callback whose binding token does not match the attempt, and stores no session", async () => {
+    for (const bindingToken of [null, "attacker-binding"]) {
+      const state = `binding-case-${bindingToken ?? "none"}`;
+      const sessions = new Sessions();
+      const audit = new Audit();
+      let exchanged = false;
+      const oidc: OidcProviderPort = {
+        ...(await signedOidc("member@example.com")),
+        exchangeAuthorizationCode: async () => {
+          exchanged = true;
+          return { idToken: "token" };
+        },
+      };
+      const result = await finishSsoLogin(
+        {
+          identityProviders: new Providers(provider),
+          attempts: new Attempts([await attemptFor(state)]),
+          oidc,
+          cipher,
+          users: new Users(member),
+          sessions,
+          audit,
+        },
+        callbackInput(state, bindingToken),
+      );
+      expect(result).toEqual({ ok: false, reason: "binding_mismatch" });
+      expect(exchanged).toBe(false);
+      expect(sessions.saved).toHaveLength(0);
+      expect(audit.records).toHaveLength(1);
+      expect(audit.records[0]).toMatchObject({
+        action: "sso.login.failure",
+        detail: "binding_mismatch",
+      });
+    }
   });
   it("signs in an invited user whose stored email has capital letters that the identity provider also returns", async () => {
     const state = "mixed-case-stored-state";

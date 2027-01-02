@@ -30,11 +30,13 @@ export const defineD1SsoRepositoryCases = (getDatabase: () => D1Database) => {
       tenantId: "tenant-1",
       nonce: "nonce",
       codeVerifier: "verifier",
+      bindingHash: "binding-hash",
       expiresAt: "2026-01-01T00:10:00.000Z",
     });
     await expect(attempts.findByStateHash("hash")).resolves.toMatchObject({
       tenantId: "tenant-1",
       nonce: "nonce",
+      bindingHash: "binding-hash",
     });
     await attempts.deleteByStateHash("hash");
     await expect(attempts.findByStateHash("hash")).resolves.toBeNull();

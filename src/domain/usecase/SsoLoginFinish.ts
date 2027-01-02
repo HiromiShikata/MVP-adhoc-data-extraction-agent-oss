@@ -28,6 +28,7 @@ export type SsoLoginFinishResult =
         | "secret_decrypt_failed"
         | "token_exchange_failed"
         | "invalid_id_token"
+        | "binding_mismatch"
         | "user_not_invited"
         | "user_suspended";
     };
@@ -48,6 +49,7 @@ export const finishSsoLogin = async (
   input: {
     state: string;
     code: string;
+    bindingToken: string | null;
     redirectUri: string;
     nowIso: string;
     nowEpochSeconds: number;
@@ -71,6 +73,11 @@ export const finishSsoLogin = async (
     return { ok: false, reason };
   };
   if (attempt.expiresAt <= input.nowIso) return failure("expired_state");
+  if (
+    input.bindingToken === null ||
+    (await digestHex(input.bindingToken)) !== attempt.bindingHash
+  )
+    return failure("binding_mismatch");
   const provider = await dependencies.identityProviders.findByTenantId(
     attempt.tenantId,
   );

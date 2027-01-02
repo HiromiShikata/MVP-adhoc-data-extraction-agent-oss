@@ -20,7 +20,7 @@ export const startSsoLogin = async (
   dependencies: SsoLoginStartDependencies,
   input: { tenantId: string; redirectUri: string; nowIso: string },
 ): Promise<
-  | { ok: true; authorizationUrl: string }
+  | { ok: true; authorizationUrl: string; bindingToken: string }
   | { ok: false; reason: "sso_not_configured" | "issuer_unreachable" }
 > => {
   const provider = await dependencies.identityProviders.findByTenantId(
@@ -35,6 +35,9 @@ export const startSsoLogin = async (
   crypto.getRandomValues(nonceBytes);
   const verifierBytes = new Uint8Array(32);
   crypto.getRandomValues(verifierBytes);
+  const bindingBytes = new Uint8Array(32);
+  crypto.getRandomValues(bindingBytes);
+  const bindingToken = base64url(bindingBytes);
   const state = base64url(stateBytes);
   const nonce = base64url(nonceBytes);
   const codeVerifier = base64url(verifierBytes);
@@ -42,11 +45,15 @@ export const startSsoLogin = async (
   const stateHash = Array.from(await digest(state), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
+  const bindingHash = Array.from(await digest(bindingToken), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
   await dependencies.attempts.save({
     stateHash,
     tenantId: input.tenantId,
     nonce,
     codeVerifier,
+    bindingHash,
     expiresAt: new Date(
       Date.parse(input.nowIso) + 10 * 60 * 1000,
     ).toISOString(),
@@ -62,5 +69,5 @@ export const startSsoLogin = async (
     code_challenge: codeChallenge,
     code_challenge_method: "S256",
   }).toString();
-  return { ok: true, authorizationUrl: url.toString() };
+  return { ok: true, authorizationUrl: url.toString(), bindingToken };
 };
