@@ -24,6 +24,7 @@ const localBin = (name) => path.join(root, "node_modules", ".bin", name);
 const serveOnly = process.argv.includes("--serve");
 const fixturePort = 9443;
 const superAdminEmail = "e2e-superadmin@example.invalid";
+const legalEffectiveDateForFlagsOn = "2026-12-01";
 
 const specSwitches = {
   on: { E2E_TWO_FACTOR: "on", E2E_TENANT_EXPORT_ENABLED: "true" },
@@ -288,6 +289,11 @@ const main = async () => {
         "AWS_SECRET_ACCESS_KEY:e2e-local-only",
       ];
       for (const name of stack.flagNames) args.push("--var", `${name}:true`);
+      if (stack.name === "on")
+        args.push(
+          "--var",
+          `LEGAL_EFFECTIVE_DATE:${legalEffectiveDateForFlagsOn}`,
+        );
       const out = openSync(stack.logFile, "w");
       children.push(
         spawn(localBin("wrangler"), args, {
