@@ -56,8 +56,20 @@ const insertUsage = async (
 describe("D1AiUsageRepository", () => {
   it.each([
     { name: "empty month", existing: 0, amount: 100, cap: 100, expected: true },
-    { name: "at the cap boundary", existing: 60, amount: 40, cap: 100, expected: true },
-    { name: "over the cap", existing: 60, amount: 41, cap: 100, expected: false },
+    {
+      name: "at the cap boundary",
+      existing: 60,
+      amount: 40,
+      cap: 100,
+      expected: true,
+    },
+    {
+      name: "over the cap",
+      existing: 60,
+      amount: 41,
+      cap: 100,
+      expected: false,
+    },
   ])(
     "reserves only when the monthly total stays within the cap for $name",
     async ({ existing, amount, cap, expected }) => {

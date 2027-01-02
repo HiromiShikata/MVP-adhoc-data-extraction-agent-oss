@@ -1,5 +1,5 @@
 export interface AiUsageRepository {
-  reserve?(input: {
+  reserve(input: {
     tenantId: string;
     questionId: string;
     monthIso: string;
@@ -7,7 +7,7 @@ export interface AiUsageRepository {
     capUsdMicros: number;
     recordedAt: string;
   }): Promise<boolean>;
-  settle?(input: {
+  settle(input: {
     tenantId: string;
     questionId: string;
     monthIso: string;

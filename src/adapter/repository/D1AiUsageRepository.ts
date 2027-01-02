@@ -35,9 +35,17 @@ export class D1AiUsageRepository implements AiUsageRepository {
   }) {
     await this.database
       .prepare(
-        "UPDATE ai_usage SET cost_usd_micros=0 WHERE tenant_id=? AND question_id=? AND recorded_at LIKE ?",
+        "UPDATE ai_usage SET cost_usd_micros=CASE WHEN rowid=(SELECT MIN(rowid) FROM ai_usage WHERE tenant_id=? AND question_id=? AND recorded_at LIKE ?) THEN ? ELSE 0 END WHERE tenant_id=? AND question_id=? AND recorded_at LIKE ?",
       )
-      .bind(input.tenantId, input.questionId, `${input.monthIso.slice(0, 7)}%`)
+      .bind(
+        input.tenantId,
+        input.questionId,
+        `${input.monthIso.slice(0, 7)}%`,
+        input.costUsdMicros,
+        input.tenantId,
+        input.questionId,
+        `${input.monthIso.slice(0, 7)}%`,
+      )
       .run();
   }
   async record(t: string, q: string, c: number, at: string) {

@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import type { D1Database } from "@cloudflare/workers-types";
 import { describe, expect, it, vi } from "vitest";
-import { maxUsdMicrosOfModelCall, usdMicrosForUsage } from "../cost/aiCost";
 import { D1AiUsageRepository } from "../../adapter/repository/D1AiUsageRepository";
+import { maxUsdMicrosOfModelCall, usdMicrosForUsage } from "../cost/aiCost";
 import type {
   EmailMessage,
   EmailSender,
@@ -83,6 +83,42 @@ class InMemoryAiUsageRepository implements AiUsageRepository {
     recordedAt: string,
   ) {
     this.records.push({ tenantId, questionId, costUsdMicros, recordedAt });
+  }
+  async reserve(input: Parameters<AiUsageRepository["reserve"]>[0]) {
+    const held = this.records
+      .filter(
+        (record) =>
+          record.tenantId === input.tenantId &&
+          record.recordedAt.startsWith(input.monthIso.slice(0, 7)),
+      )
+      .reduce((total, record) => total + record.costUsdMicros, 0);
+    if (this.spent + held + input.amountUsdMicros > input.capUsdMicros)
+      return false;
+    this.records.push({
+      tenantId: input.tenantId,
+      questionId: input.questionId,
+      costUsdMicros: input.amountUsdMicros,
+      recordedAt: input.recordedAt,
+    });
+    return true;
+  }
+  async settle(input: Parameters<AiUsageRepository["settle"]>[0]) {
+    const matchingIndexes = this.records
+      .map((record, index) => ({ record, index }))
+      .filter(
+        ({ record }) =>
+          record.tenantId === input.tenantId &&
+          record.questionId === input.questionId &&
+          record.recordedAt.startsWith(input.monthIso.slice(0, 7)),
+      )
+      .map(({ index }) => index);
+    const firstIndex = matchingIndexes[0];
+    if (firstIndex === undefined) return;
+    const firstRecord = this.records[firstIndex];
+    if (!firstRecord) return;
+    firstRecord.costUsdMicros = input.costUsdMicros;
+    for (const index of matchingIndexes.slice(1).reverse())
+      this.records.splice(index, 1);
   }
   async spentUsdMicrosThisMonth() {
     return this.spent;
@@ -356,16 +392,24 @@ const createD1UsageDatabase = (): D1Database => {
 
 const worstCaseCallCost = async () => {
   const model = new SequencedModel([
-    turn([{ id: "support", name: "ask_spot_support", input: { reason: "help" } }]),
+    turn([
+      { id: "support", name: "ask_spot_support", input: { reason: "help" } },
+    ]),
   ]);
   const calibration = deps(model);
-  await askQuestion(calibration, { ...input, monthlyCapUsdMicros: 100_000_000 });
+  await askQuestion(calibration, {
+    ...input,
+    monthlyCapUsdMicros: 100_000_000,
+  });
   const request = model.inputs[0];
   if (!request) throw new Error("calibration did not call the model");
   return maxUsdMicrosOfModelCall(request);
 };
 
-const modelTurnAtLeastCost = (id: string, costUsdMicros: number): ModelTurn => ({
+const modelTurnAtLeastCost = (
+  id: string,
+  costUsdMicros: number,
+): ModelTurn => ({
   ...turn([{ id, name: "ask_spot_support", input: { reason: "help" } }]),
   usage: {
     inputTokens: 0,

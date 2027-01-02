@@ -57,8 +57,6 @@ type AskResult =
         | "row_limit_exceeded";
     };
 
-const fallbackReservations = new WeakMap<object, Map<string, number>>();
-
 const tools: ModelTool[] = [
   {
     name: "run_select",
@@ -254,31 +252,17 @@ export const askQuestion = async (
   let executedQuery = false;
   let invalidQuery = false;
   let modelWasCalled = false;
-  let reservedAmountUsdMicros = 0;
   const reserveModelCall = async (
     amountUsdMicros: number,
   ): Promise<boolean> => {
-    if (dependencies.aiUsage.reserve)
-      return dependencies.aiUsage.reserve({
-        tenantId: input.tenantId,
-        questionId: input.questionId,
-        monthIso: input.monthIso,
-        amountUsdMicros,
-        capUsdMicros: input.monthlyCapUsdMicros,
-        recordedAt: input.nowIso,
-      });
-    let reservations = fallbackReservations.get(dependencies.aiUsage);
-    if (!reservations) {
-      reservations = new Map();
-      fallbackReservations.set(dependencies.aiUsage, reservations);
-    }
-    const key = `${input.tenantId}:${input.monthIso}`;
-    const held = reservations.get(key) ?? 0;
-    if (spent + held + amountUsdMicros > input.monthlyCapUsdMicros)
-      return false;
-    reservations.set(key, held + amountUsdMicros);
-    reservedAmountUsdMicros += amountUsdMicros;
-    return true;
+    return dependencies.aiUsage.reserve({
+      tenantId: input.tenantId,
+      questionId: input.questionId,
+      monthIso: input.monthIso,
+      amountUsdMicros,
+      capUsdMicros: input.monthlyCapUsdMicros,
+      recordedAt: input.nowIso,
+    });
   };
   const createSpotSupport = async (reason: string): Promise<AskResult> => {
     const request: SpotSupportRequestRecord = {
@@ -430,26 +414,12 @@ export const askQuestion = async (
       );
     return { ok: false, reason: "turn_limit_exceeded" };
   } finally {
-    if (dependencies.aiUsage.settle && modelWasCalled)
+    if (modelWasCalled)
       await dependencies.aiUsage.settle({
         tenantId: input.tenantId,
         questionId: input.questionId,
         monthIso: input.monthIso,
         costUsdMicros: totalCostUsdMicros,
       });
-    if (reservedAmountUsdMicros > 0) {
-      const reservations = fallbackReservations.get(dependencies.aiUsage);
-      const key = `${input.tenantId}:${input.monthIso}`;
-      const held = reservations?.get(key) ?? 0;
-      if (held <= reservedAmountUsdMicros) reservations?.delete(key);
-      else reservations?.set(key, held - reservedAmountUsdMicros);
-    }
-    if (modelWasCalled)
-      await dependencies.aiUsage.record(
-        input.tenantId,
-        input.questionId,
-        totalCostUsdMicros,
-        input.nowIso,
-      );
   }
 };
