@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { toCsv } from "../domain/csv/toCsv";
 import { isAllowedImportUrl } from "../domain/import/allowedImportHosts";
 import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
+import { legalEffectiveDateOrNull } from "../domain/legal/legalEffectiveDate";
 import { notifyOperatorImmediately } from "../domain/operatorNotice/notifyOperator";
 import {
   canPerform,
@@ -23,6 +24,7 @@ import type { WorkerDependencies } from "./index";
 type Dependencies = WorkerDependencies & {
   allowedImportHosts: readonly string[];
   gitCommit?: string;
+  legalEffectiveDate?: string | undefined;
   allowUnlimitedEntryForLocalDevelopment?: boolean;
   entryRateLimit?: {
     ipAndEmail: RateLimitBinding;
@@ -1370,6 +1372,11 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     });
     return c.json({ rule: updated });
   });
+  app.get("/api/legal-documents/effective-date", (c) =>
+    c.json({
+      effectiveDate: legalEffectiveDateOrNull(dependencies.legalEffectiveDate),
+    }),
+  );
   app.get("/api/health", (c) =>
     c.json({ commit: dependencies.gitCommit ?? "development" }),
   );

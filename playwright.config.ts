@@ -5,6 +5,7 @@ const baselineSpec = /slice1\.spec\.ts$/;
 const aiQuestionSpec = /ai-question\.spec\.ts$/;
 const realAiSpec = /ai-question-real\.spec\.ts$/;
 const storybookSpec = /ui-layout\.spec\.ts$/;
+const legalDocumentsFlagsOffSpec = /legal-documents-flags-off\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -21,12 +22,22 @@ export default defineConfig({
     {
       name: "flags-on",
       outputDir: "test-results/flags-on",
-      testIgnore: [disabledSpecs, realAiSpec, storybookSpec],
+      testIgnore: [
+        disabledSpecs,
+        realAiSpec,
+        storybookSpec,
+        legalDocumentsFlagsOffSpec,
+      ],
     },
     {
       name: "flags-off",
       outputDir: "test-results/flags-off",
-      testMatch: [disabledSpecs, baselineSpec, aiQuestionSpec],
+      testMatch: [
+        disabledSpecs,
+        baselineSpec,
+        aiQuestionSpec,
+        legalDocumentsFlagsOffSpec,
+      ],
       testIgnore: [realAiSpec, storybookSpec],
     },
     {
