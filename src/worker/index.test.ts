@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { createInMemoryD1Database } from "../adapter/sql/InMemoryD1Database.testSupport";
 import { productionPasswordHasher } from "../domain/password/passwordHash";
-import worker, { dependencies } from "./index";
+import { testPasswordHasher } from "../domain/password/passwordHash.testSupport";
+import { dependencies, fetchWorker } from "./index";
+
+const fetchWithTestHasher = (
+  request: Request,
+  environment: Parameters<typeof fetchWorker>[1],
+) => fetchWorker(request, environment, { passwordHasher: testPasswordHasher });
 
 const authenticatedEnvironment = async (
   allowedImportHosts: string | undefined,
@@ -15,7 +21,9 @@ const authenticatedEnvironment = async (
       ? {}
       : { ALLOWED_IMPORT_HOSTS: allowedImportHosts }),
   };
-  const composed = dependencies(environment);
+  const composed = dependencies(environment, {
+    passwordHasher: testPasswordHasher,
+  });
   await composed.tenants.save({
     id: "tenant-1",
     name: "Tenant",
@@ -27,8 +35,7 @@ const authenticatedEnvironment = async (
     tenantId: "tenant-1",
     email: "owner@example.invalid",
     displayName: "Owner",
-    passwordHash:
-      await productionPasswordHasher.hashPassword("correct-password"),
+    passwordHash: await testPasswordHasher.hashPassword("correct-password"),
     isSuperAdmin: false,
     suspended: false,
   });
@@ -39,7 +46,7 @@ const authenticatedEnvironment = async (
     grants: [{ code: "data-sources.manage", dataSourceId: null }],
   });
   await composed.roles.assign("owner-1", "role-owner");
-  const login = await worker.fetch(
+  const login = await fetchWithTestHasher(
     new Request("https://worker.example/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -48,7 +55,7 @@ const authenticatedEnvironment = async (
         password: "correct-password",
       }),
     }),
-    environment as Parameters<typeof worker.fetch>[1],
+    environment as Parameters<typeof fetchWithTestHasher>[1],
   );
   const cookie = login.headers.get("set-cookie");
   if (!cookie) throw new Error("login did not set a cookie");
@@ -85,7 +92,7 @@ describe("production composition", () => {
     async ({ allowedImportHosts, expectedStatus, expectedCode }) => {
       const { environment, cookie } =
         await authenticatedEnvironment(allowedImportHosts);
-      const response = await worker.fetch(
+      const response = await fetchWithTestHasher(
         new Request("https://worker.example/api/sources", {
           method: "POST",
           headers: {
@@ -97,7 +104,7 @@ describe("production composition", () => {
             urls: ["https://www.example-brand.test/store-a/"],
           }),
         }),
-        environment as Parameters<typeof worker.fetch>[1],
+        environment as Parameters<typeof fetchWithTestHasher>[1],
       );
       expect(response.status).toBe(expectedStatus);
       if (expectedCode) {
@@ -128,7 +135,9 @@ describe("production composition", () => {
       AWS_SECRET_ACCESS_KEY: "test-secret-key",
       MAIL_FROM: "sender@example.invalid",
     };
-    const composed = dependencies(environment);
+    const composed = dependencies(environment, {
+      passwordHasher: testPasswordHasher,
+    });
     await composed.tenants.save({
       id: "tenant-cap",
       name: "Cap Tenant",
@@ -141,8 +150,7 @@ describe("production composition", () => {
       tenantId: "tenant-cap",
       email: "cap-owner@example.invalid",
       displayName: "Cap Owner",
-      passwordHash:
-        await productionPasswordHasher.hashPassword("correct-password"),
+      passwordHash: await testPasswordHasher.hashPassword("correct-password"),
       isSuperAdmin: false,
       suspended: false,
     });
@@ -154,7 +162,7 @@ describe("production composition", () => {
     });
     await composed.roles.assign("owner-cap", "role-cap-owner");
 
-    const login = await worker.fetch(
+    const login = await fetchWithTestHasher(
       new Request("https://worker.example/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -163,13 +171,13 @@ describe("production composition", () => {
           password: "correct-password",
         }),
       }),
-      environment as Parameters<typeof worker.fetch>[1],
+      environment as Parameters<typeof fetchWithTestHasher>[1],
     );
     const cookie = login.headers.get("set-cookie");
     if (!cookie) throw new Error("login did not set a cookie");
 
     try {
-      const response = await worker.fetch(
+      const response = await fetchWithTestHasher(
         new Request("https://worker.example/api/questions", {
           method: "POST",
           headers: {
@@ -178,7 +186,7 @@ describe("production composition", () => {
           },
           body: JSON.stringify({ text: "Which rows are over the cap?" }),
         }),
-        environment as Parameters<typeof worker.fetch>[1],
+        environment as Parameters<typeof fetchWithTestHasher>[1],
       );
 
       expect(response.status).toBe(429);
