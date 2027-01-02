@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Adds the issue or pull request at a GitHub URL to a GitHub Project v2 board.
-# The board is the one named by the target repository's variables. When they are unset, nothing is added.
+# The board is the one named by the target repository's variables, or the UMINO default when they are unset.
 # Usage: GH_TOKEN=<token> bash scripts/add-url-item-to-project-board.sh <issue-or-pull-request-url>
 set -euo pipefail
 
@@ -93,11 +93,7 @@ while IFS='=' read -r SETTING_NAME SETTING_VALUE; do
     SET_STATUS_WHEN_ADDED_BY_URL) SET_STATUS_WHEN_ADDED_BY_URL="$SETTING_VALUE" ;;
   esac
 done <<< "$BOARD_SETTINGS"
-if [ -z "$PROJECT_V2_ID" ]; then
-  echo "No project board is configured for this repository; nothing was added"
-  exit 0
-fi
-if [ -z "$SET_STATUS_WHEN_ADDED_BY_URL" ]; then
+if [ -z "$PROJECT_V2_ID" ] || [ -z "$SET_STATUS_WHEN_ADDED_BY_URL" ]; then
   echo "The project board settings could not be resolved"
   exit 1
 fi
