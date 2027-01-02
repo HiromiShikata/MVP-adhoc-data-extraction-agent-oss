@@ -4,7 +4,7 @@ import { createTwoFactorOwner } from "./support/two-factor-owner";
 
 test("enrolls, verifies, uses recovery codes, and disables two-factor authentication", async ({
   page,
-}) => {
+}, testInfo) => {
   const owner = await createTwoFactorOwner(page);
 
   await page.getByRole("link", { name: "二要素認証" }).click();
@@ -12,6 +12,17 @@ test("enrolls, verifies, uses recovery codes, and disables two-factor authentica
   await expect(page.getByTestId("totp-qr")).toBeVisible();
   await expect(page.getByTestId("totp-secret")).toBeVisible();
   await expect(page.getByTestId("recovery-codes")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.screenshot({
+    path: testInfo.outputPath("after-two-factor-settings-1280.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.screenshot({
+    path: testInfo.outputPath("after-two-factor-settings-375.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
   const secret =
     (await page.getByTestId("totp-secret").textContent())?.replaceAll(
       " ",
@@ -35,6 +46,20 @@ test("enrolls, verifies, uses recovery codes, and disables two-factor authentica
   await page.getByLabel("パスワード").fill(owner.password);
   await page.getByRole("button", { name: "ログイン" }).click();
   await expect(page).toHaveURL(/\/login\/two-factor$/);
+  await expect(
+    page.getByLabel("確認コード（6 桁）", { exact: true }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.screenshot({
+    path: testInfo.outputPath("after-two-factor-login-1280.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.screenshot({
+    path: testInfo.outputPath("after-two-factor-login-375.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
   const loginStep = totpStepAt(Math.floor(Date.now() / 1000)) + 1;
   await page
     .getByLabel("確認コード（6 桁）", { exact: true })
