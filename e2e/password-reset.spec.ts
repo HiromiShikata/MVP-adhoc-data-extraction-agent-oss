@@ -1,5 +1,28 @@
+import { mkdirSync } from "node:fs";
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { createOwnerAccount } from "./support/owner-account";
+
+const screenshotDirectory = "test-results/screens";
+
+// Full-page captures of the real app, at the two widths the PR description compares.
+// Each capture ends with the 1280x900 viewport, so the steps after it run at the desktop width.
+const captureScreen = async (page: Page, name: string) => {
+  mkdirSync(screenshotDirectory, { recursive: true });
+  for (const viewport of [
+    { label: "sp", width: 375, height: 812 },
+    { label: "pc", width: 1280, height: 900 },
+  ]) {
+    await page.setViewportSize({
+      width: viewport.width,
+      height: viewport.height,
+    });
+    await page.screenshot({
+      path: `${screenshotDirectory}/${name}-${viewport.label}.png`,
+      fullPage: true,
+    });
+  }
+};
 
 test("AC-17: requests a reset through the UI and completes it from the received email link", async ({
   page,
@@ -17,8 +40,13 @@ test("AC-17: requests a reset through the UI and completes it from the received 
   const newPassword = crypto.randomUUID();
 
   await resetPage.goto(`${baseUrl}/login`);
+  await expect(
+    resetPage.getByRole("link", { name: "パスワードを忘れた方" }),
+  ).toBeVisible();
+  await captureScreen(resetPage, "login");
   await resetPage.getByRole("link", { name: "パスワードを忘れた方" }).click();
   await expect(resetPage).toHaveURL(/\/password\/reset$/);
+  await captureScreen(resetPage, "password-reset");
   await resetPage.getByLabel("メールアドレス").fill(owner.email);
   await resetPage.getByRole("button", { name: "再設定メールを送る" }).click();
   await expect(
@@ -40,6 +68,10 @@ test("AC-17: requests a reset through the UI and completes it from the received 
   )?.[0];
   expect(link).toBeTruthy();
   await resetPage.goto(link as string);
+  await expect(
+    resetPage.getByLabel("新しいパスワード", { exact: true }),
+  ).toBeVisible();
+  await captureScreen(resetPage, "password-reset-new");
   await resetPage
     .getByLabel("新しいパスワード", { exact: true })
     .fill(newPassword);
