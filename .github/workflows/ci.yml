@@ -198,7 +198,7 @@ jobs:
       # Runs the flags-on and flags-off Playwright projects against two local stacks. See README.md.
       - run: npm run e2e
       - name: Upload e2e artifacts
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: e2e-artifacts

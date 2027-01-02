@@ -178,10 +178,10 @@ describe("FetchOidcProvider", () => {
         }),
       );
     };
-    const provider = new FetchOidcProvider(requiresGlobalReceiver as typeof fetch);
-    await expect(
-      provider.discover("https://issuer.example"),
-    ).resolves.toEqual({
+    const provider = new FetchOidcProvider(
+      requiresGlobalReceiver as typeof fetch,
+    );
+    await expect(provider.discover("https://issuer.example")).resolves.toEqual({
       issuer: "https://issuer.example",
       authorizationEndpoint: "https://issuer.example/auth",
       tokenEndpoint: "https://issuer.example/token",

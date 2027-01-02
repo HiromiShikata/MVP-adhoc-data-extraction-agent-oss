@@ -3,7 +3,7 @@ import { createOwnerWithImportedStore } from "./support/owner-with-store";
 
 test("owner registers the tenant SSO provider on the SSO settings screen", async ({
   page,
-}) => {
+}, testInfo) => {
   const baseUrl = await createOwnerWithImportedStore(page);
   const fixtureOrigin = process.env.E2E_STORE_FIXTURE_ORIGIN;
   expect(fixtureOrigin).toBeTruthy();
@@ -56,4 +56,18 @@ test("owner registers the tenant SSO provider on the SSO settings screen", async
   await page.reload();
   await expect(page.getByText("保存済み")).toBeVisible();
   await expect(page.getByLabel("Issuer")).toHaveValue(rotatedIssuer);
+
+  // Full-page captures of the saved screen, kept in the e2e artifacts on success too.
+  for (const viewport of [
+    { width: 1280, height: 900 },
+    { width: 375, height: 812 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.screenshot({
+      path: testInfo.outputPath(
+        `sso-settings-${viewport.width}x${viewport.height}.png`,
+      ),
+      fullPage: true,
+    });
+  }
 });
