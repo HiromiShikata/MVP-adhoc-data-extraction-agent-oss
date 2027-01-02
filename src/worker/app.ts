@@ -215,6 +215,7 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     roleIds: string[],
     tenantId: string,
     actor: { id: string; isSuperAdmin: boolean },
+    actorGrants: Parameters<typeof canPerform>[0],
   ) => {
     const roles = await Promise.all(
       roleIds.map((roleId) => dependencies.roles.findById(roleId)),
@@ -228,6 +229,19 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       )
         return jsonError("FORBIDDEN", "Owner role requires an Owner", 403);
     }
+    if (
+      !actor.isSuperAdmin &&
+      roles.some((role) =>
+        (role?.grants ?? []).some(
+          (grant) => !canPerform(actorGrants, grant.code, grant.dataSourceId),
+        ),
+      )
+    )
+      return jsonError(
+        "FORBIDDEN",
+        "Role grants exceed the actor's permissions",
+        403,
+      );
     return null;
   };
   app.post("/api/auth/login", async (c) => {
@@ -328,7 +342,10 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       );
     return new Response(null, {
       status: 302,
-      headers: { location: result.authorizationUrl },
+      headers: {
+        location: result.authorizationUrl,
+        "set-cookie": `sso_binding=${result.bindingToken}; HttpOnly; Secure; SameSite=Lax; Path=/api/sso; Max-Age=600`,
+      },
     });
   });
   app.get("/api/sso/callback", async (c) => {
@@ -357,6 +374,9 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       {
         state,
         code,
+        bindingToken:
+          c.req.header("cookie")?.match(/(?:^|; )sso_binding=([^;]+)/)?.[1] ??
+          null,
         redirectUri: `${origin}/api/sso/callback`,
         nowIso: now(),
         nowEpochSeconds: Math.floor(Date.parse(now()) / 1000),
@@ -855,6 +875,13 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     if (!request || request.tenantId !== tenantIdOf(a.identity))
       return jsonError("NOT_FOUND", "Request not found", 404);
     const input = await bodyOf(c.req.raw);
+    const writesTermsOrRules =
+      (Array.isArray(input.terms) && input.terms.length > 0) ||
+      (Array.isArray(input.rules) && input.rules.length > 0);
+    if (writesTermsOrRules) {
+      const rulesAuth = await auth(c.req.raw, "rules-and-terms.manage");
+      if (rulesAuth.response) return rulesAuth.response;
+    }
     const result = await resolveSpotSupportRequest(
       { spotRequests: dependencies.spotSupportRequests },
       {
@@ -953,6 +980,7 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       requestedRoleIds,
       tenantIdOf(a.identity),
       a.identity.user,
+      a.identity.grants,
     );
     if (roleValidationResponse) return roleValidationResponse;
     const beforeRoleIds = (await dependencies.roles.listForUser(user.id))
@@ -1094,6 +1122,7 @@ export const createWorkerApp = (dependencies: Dependencies) => {
       roleIds,
       tenantIdOf(a.identity),
       a.identity.user,
+      a.identity.grants,
     );
     if (roleValidationResponse) return roleValidationResponse;
     const userId = dependencies.ids.next();

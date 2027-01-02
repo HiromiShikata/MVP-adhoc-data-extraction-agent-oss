@@ -86,7 +86,7 @@ export const verifyIdToken = async (input: {
     return { ok: false, reason: "expired" };
   if (typeof payload.email !== "string" || payload.email.length === 0)
     return { ok: false, reason: "email_missing" };
-  if (payload.email_verified === false)
+  if (payload.email_verified !== true)
     return { ok: false, reason: "email_not_verified" };
   try {
     const cryptoKey = await crypto.subtle.importKey(

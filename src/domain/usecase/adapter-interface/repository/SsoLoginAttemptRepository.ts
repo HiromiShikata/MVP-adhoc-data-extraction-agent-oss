@@ -3,6 +3,7 @@ export type SsoLoginAttemptRecord = {
   tenantId: string;
   nonce: string;
   codeVerifier: string;
+  bindingHash: string;
   expiresAt: string;
 };
 

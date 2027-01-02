@@ -283,3 +283,128 @@ describe("role assignment tenant and ownership boundaries", () => {
     },
   );
 });
+
+describe("role assignment is limited to the actor's own grants", () => {
+  const delegationRoles = [
+    {
+      id: "role-needs-roles-manage",
+      name: "Role manager",
+      grants: [{ code: "roles.manage", dataSourceId: null }],
+    },
+    {
+      id: "role-needs-scoped-request",
+      name: "Scoped request",
+      grants: [{ code: "requests.create-and-view", dataSourceId: "source-1" }],
+    },
+  ];
+
+  it.each([
+    { endpoint: "user update", roleId: "role-needs-roles-manage" },
+    { endpoint: "invitation creation", roleId: "role-needs-roles-manage" },
+    { endpoint: "user update", roleId: "role-needs-scoped-request" },
+    { endpoint: "invitation creation", roleId: "role-needs-scoped-request" },
+  ])(
+    "rejects a $endpoint that grants $roleId beyond the actor's grants",
+    async ({ endpoint, roleId }) => {
+      const dependencies = await createScenario("member");
+      for (const role of delegationRoles)
+        await dependencies.roles.save({
+          ...role,
+          tenantId: tenant.id,
+          isOwner: false,
+        });
+      const cookie = await actorCookie(dependencies, "member");
+      const usersBefore = JSON.stringify(dependencies.state.users);
+      const assignmentsBefore = JSON.stringify(dependencies.roles.assignments);
+
+      const response =
+        endpoint === "user update"
+          ? await requestJson(
+              createWorkerApp(dependencies),
+              "/api/users/role-target",
+              {
+                method: "PATCH",
+                headers: { cookie },
+                body: { roleIds: [roleId] },
+              },
+            )
+          : await requestJson(
+              createWorkerApp(dependencies),
+              "/api/invitations",
+              {
+                method: "POST",
+                headers: { cookie },
+                body: {
+                  email: "escalated-user@example.invalid",
+                  name: "Escalated user",
+                  roleIds: [roleId],
+                },
+              },
+            );
+
+      expect(response.status).toBe(403);
+      expect(JSON.stringify(dependencies.state.users)).toBe(usersBefore);
+      expect(JSON.stringify(dependencies.roles.assignments)).toBe(
+        assignmentsBefore,
+      );
+      expect(dependencies.state.invitations).toHaveLength(0);
+    },
+  );
+
+  it("allows an invitation with a role whose grants the actor already holds", async () => {
+    const dependencies = await createScenario("member");
+    await dependencies.roles.save({
+      id: "role-delegable",
+      tenantId: tenant.id,
+      name: "Delegable",
+      isOwner: false,
+      grants: [{ code: "invitations.issue", dataSourceId: null }],
+    });
+    const cookie = await actorCookie(dependencies, "member");
+
+    const response = await requestJson(
+      createWorkerApp(dependencies),
+      "/api/invitations",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: {
+          email: "delegable-user@example.invalid",
+          name: "Delegable user",
+          roleIds: ["role-delegable"],
+        },
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(dependencies.state.invitations).toHaveLength(1);
+  });
+
+  it("allows a super admin to invite a user with a role whose grants the super admin lacks", async () => {
+    const dependencies = await createScenario("super-admin");
+    for (const role of delegationRoles)
+      await dependencies.roles.save({
+        ...role,
+        tenantId: tenant.id,
+        isOwner: false,
+      });
+    const cookie = await actorCookie(dependencies, "super-admin");
+
+    const response = await requestJson(
+      createWorkerApp(dependencies),
+      "/api/invitations",
+      {
+        method: "POST",
+        headers: { cookie },
+        body: {
+          email: "super-admin-invitee@example.invalid",
+          name: "Super admin invitee",
+          roleIds: ["role-needs-roles-manage"],
+        },
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(dependencies.state.invitations).toHaveLength(1);
+  });
+});

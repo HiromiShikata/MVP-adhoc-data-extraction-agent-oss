@@ -88,8 +88,12 @@ const loggedIn = async (dependencies: Awaited<ReturnType<typeof prepared>>) => {
   );
   return cookieFrom(response);
 };
+const bindingCookieFrom = (response: Response): string =>
+  /sso_binding=([^;]+)/.exec(response.headers.get("set-cookie") ?? "")?.[1] ??
+  "";
 const signInThroughCallback = async (
   dependencies: Awaited<ReturnType<typeof prepared>>,
+  callbackBrowser: { bindingCookie?: string | null } = {},
 ) => {
   await dependencies.identityProviders.save({
     tenantId: tenant.id,
@@ -124,9 +128,14 @@ const signInThroughCallback = async (
       email_verified: true,
     }),
   };
+  const bindingCookie =
+    callbackBrowser.bindingCookie === undefined
+      ? `sso_binding=${bindingCookieFrom(start)}`
+      : callbackBrowser.bindingCookie;
   return requestJson(
     app,
     `/api/sso/callback?code=code&state=${encodeURIComponent(state)}`,
+    bindingCookie === null ? {} : { headers: { cookie: bindingCookie } },
   );
 };
 describe("SSO worker routes", () => {
@@ -317,6 +326,45 @@ describe("SSO worker routes", () => {
     expect(callback.headers.get("set-cookie")).toMatch(
       /^session=[^;]+; HttpOnly; Secure; SameSite=Lax; Path=\/$/,
     );
+  });
+  it("sets an HttpOnly binding cookie on SSO start", async () => {
+    const dependencies = await prepared();
+    await dependencies.identityProviders.save({
+      tenantId: tenant.id,
+      issuer,
+      clientId: "client-1",
+      clientSecretCiphertext: "cipher:plain-secret",
+      clientSecretIv: "iv",
+      enforceSso: false,
+      updatedAt: "now",
+    });
+    dependencies.oidc.discovery = {
+      issuer,
+      authorizationEndpoint: `${issuer}/auth`,
+      tokenEndpoint: `${issuer}/token`,
+      jwksUri: `${issuer}/jwks`,
+    };
+    const start = await requestJson(
+      createWorkerApp(dependencies),
+      `/api/sso/${tenant.id}/start`,
+    );
+    expect(start.status).toBe(302);
+    expect(start.headers.get("set-cookie")).toMatch(
+      /^sso_binding=[^;]+; HttpOnly; Secure; SameSite=Lax; Path=\/api\/sso; Max-Age=600$/,
+    );
+  });
+  it("rejects a callback from a browser without the binding cookie of the start that created its state", async () => {
+    for (const bindingCookie of [null, "sso_binding=attacker-value"]) {
+      const dependencies = await prepared();
+      const callback = await signInThroughCallback(dependencies, {
+        bindingCookie,
+      });
+      expect(callback.status).toBe(302);
+      expect(callback.headers.get("location")).toBe(
+        "/login?sso_error=binding_mismatch",
+      );
+      expect(callback.headers.get("set-cookie")).toBeNull();
+    }
   });
   it("lets the SSO session cookie reach an Owner-only route, stored under the password-login token hash", async () => {
     const dependencies = await prepared();

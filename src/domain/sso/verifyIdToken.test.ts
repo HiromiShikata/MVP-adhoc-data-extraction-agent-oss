@@ -3,6 +3,16 @@ import type { OidcJwkSet } from "../usecase/adapter-interface/oidc/OidcProviderP
 import { verifyIdToken } from "./verifyIdToken";
 
 const encoder = new TextEncoder();
+const keyPair = await crypto.subtle.generateKey(
+  {
+    name: "RSASSA-PKCS1-v1_5",
+    modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]),
+    hash: "SHA-256",
+  },
+  true,
+  ["sign", "verify"],
+);
 const base64url = (value: ArrayBuffer | Uint8Array | string) => {
   const bytes =
     typeof value === "string" ? encoder.encode(value) : new Uint8Array(value);
@@ -16,16 +26,6 @@ const base64url = (value: ArrayBuffer | Uint8Array | string) => {
 
 describe("verifyIdToken", () => {
   it("accepts a signed RS256 token and lowercases its email", async () => {
-    const keyPair = await crypto.subtle.generateKey(
-      {
-        name: "RSASSA-PKCS1-v1_5",
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: "SHA-256",
-      },
-      true,
-      ["sign", "verify"],
-    );
     const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
     const jwks: OidcJwkSet = { keys: [{ ...jwk, kid: "key-1" }] };
     const header = base64url(JSON.stringify({ alg: "RS256", kid: "key-1" }));
@@ -36,6 +36,7 @@ describe("verifyIdToken", () => {
         nonce: "nonce-1",
         exp: 200,
         email: "USER@Example.COM",
+        email_verified: true,
       }),
     );
     const signingInput = `${header}.${payload}`;
@@ -66,7 +67,7 @@ describe("verifyIdToken", () => {
       },
       {
         name: "unknown key",
-        idToken: `${base64url('{"alg":"RS256","kid":"missing"}')}.${base64url('{"iss":"https://issuer.example","aud":"client-1","nonce":"nonce-1","exp":200,"email":"u@example.com"}')}.${base64url("sig")}`,
+        idToken: `${base64url('{"alg":"RS256","kid":"missing"}')}.${base64url('{"iss":"https://issuer.example","aud":"client-1","nonce":"nonce-1","exp":200,"email":"u@example.com","email_verified":true}')}.${base64url("sig")}`,
         expected: "unknown_key",
       },
     ] as const;
@@ -98,7 +99,7 @@ describe("verifyIdToken", () => {
     const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
     const header = base64url('{"alg":"RS256"}');
     const payload = base64url(
-      '{"iss":"https://issuer.example","aud":"client-1","nonce":"nonce-1","exp":200,"email":"u@example.com"}',
+      '{"iss":"https://issuer.example","aud":"client-1","nonce":"nonce-1","exp":200,"email":"u@example.com","email_verified":true}',
     );
     const signingInput = `${header}.${payload}`;
     const signature = await crypto.subtle.sign(
@@ -139,6 +140,7 @@ describe("verifyIdToken", () => {
           nonce: "nonce-1",
           exp: 200,
           email: "u@example.com",
+          email_verified: true,
         },
         signature: "bad",
         expected: "bad_signature",
@@ -151,6 +153,7 @@ describe("verifyIdToken", () => {
           nonce: "nonce-1",
           exp: 200,
           email: "u@example.com",
+          email_verified: true,
         },
         expected: "wrong_issuer",
       },
@@ -162,6 +165,7 @@ describe("verifyIdToken", () => {
           nonce: "nonce-1",
           exp: 200,
           email: "u@example.com",
+          email_verified: true,
         },
         expected: "wrong_audience",
       },
@@ -173,6 +177,7 @@ describe("verifyIdToken", () => {
           nonce: "other",
           exp: 200,
           email: "u@example.com",
+          email_verified: true,
         },
         expected: "wrong_nonce",
       },
@@ -184,6 +189,7 @@ describe("verifyIdToken", () => {
           nonce: "nonce-1",
           exp: 100,
           email: "u@example.com",
+          email_verified: true,
         },
         expected: "expired",
       },
@@ -206,6 +212,29 @@ describe("verifyIdToken", () => {
           exp: 200,
           email: "u@example.com",
           email_verified: false,
+        },
+        expected: "email_not_verified",
+      },
+      {
+        name: "email without an email_verified claim",
+        payload: {
+          iss: "https://issuer.example",
+          aud: "client-1",
+          nonce: "nonce-1",
+          exp: 200,
+          email: "u@example.com",
+        },
+        expected: "email_not_verified",
+      },
+      {
+        name: "email_verified that is not the boolean true",
+        payload: {
+          iss: "https://issuer.example",
+          aud: "client-1",
+          nonce: "nonce-1",
+          exp: 200,
+          email: "u@example.com",
+          email_verified: "true",
         },
         expected: "email_not_verified",
       },
