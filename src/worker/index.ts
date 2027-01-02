@@ -27,7 +27,10 @@ import {
   GENERAL_IMPORT_HOSTS,
   parseAllowedImportHosts,
 } from "../domain/import/allowedImportHosts";
-import { productionPasswordHasher } from "../domain/password/passwordHash";
+import {
+  type PasswordHasher,
+  productionPasswordHasher,
+} from "../domain/password/passwordHash";
 import type { SecretCipherPort } from "../domain/usecase/adapter-interface/crypto/SecretCipherPort";
 import type { RateLimitBinding } from "./app";
 import { createWorkerApp } from "./app";
@@ -61,7 +64,13 @@ const secretCipherFrom = (
     return null;
   }
 };
-export const dependencies = (environment: Environment) => ({
+export type DependencyOverrides = {
+  passwordHasher?: PasswordHasher;
+};
+export const dependencies = (
+  environment: Environment,
+  { passwordHasher = productionPasswordHasher }: DependencyOverrides = {},
+) => ({
   users: new D1UserRepository(environment.DB),
   sessions: new D1SessionRepository(environment.DB),
   dataSources: new D1DataSourceRepository(environment.DB),
@@ -79,9 +88,9 @@ export const dependencies = (environment: Environment) => ({
   ),
   accountInvitations: new D1AccountInvitationRepository(
     environment.DB,
-    productionPasswordHasher,
+    passwordHasher,
   ),
-  passwordHasher: productionPasswordHasher,
+  passwordHasher,
   importedRows: new D1ImportedRowRepository(environment.DB),
   spotSupportRequests: new D1SpotSupportRequestRepository(environment.DB),
   aiUsage: new D1AiUsageRepository(environment.DB),
@@ -144,16 +153,23 @@ export const scheduled = (
   );
 };
 
+export const fetchWorker = (
+  request: Request,
+  environment: Environment,
+  overrides: DependencyOverrides = {},
+) =>
+  createWorkerApp({
+    ...dependencies(environment, overrides),
+    allowedImportHosts: [
+      ...GENERAL_IMPORT_HOSTS,
+      ...parseAllowedImportHosts(environment.ALLOWED_IMPORT_HOSTS),
+    ],
+    gitCommit: environment.GIT_COMMIT ?? "development",
+  }).fetch(request);
+
 export default {
   scheduled,
   fetch(request: Request, environment: Environment) {
-    return createWorkerApp({
-      ...dependencies(environment),
-      allowedImportHosts: [
-        ...GENERAL_IMPORT_HOSTS,
-        ...parseAllowedImportHosts(environment.ALLOWED_IMPORT_HOSTS),
-      ],
-      gitCommit: environment.GIT_COMMIT ?? "development",
-    }).fetch(request);
+    return fetchWorker(request, environment);
   },
 };

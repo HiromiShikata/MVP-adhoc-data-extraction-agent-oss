@@ -35,7 +35,7 @@ const scenarios: Scenario[] = [
     expectedLog: [
       "npm run lint",
       "npm run typecheck",
-      "npx vitest run --changed origin/main",
+      "npx vitest run --changed origin/main --maxWorkers=1",
     ],
   },
   {
@@ -55,12 +55,12 @@ const scenarios: Scenario[] = [
   {
     name: "exits non-zero when the changed tests fail",
     deleteOnly: false,
-    failPattern: "npx vitest run --changed origin/main",
+    failPattern: "npx vitest run --changed origin/main --maxWorkers=1",
     expectedExitNonZero: true,
     expectedLog: [
       "npm run lint",
       "npm run typecheck",
-      "npx vitest run --changed origin/main",
+      "npx vitest run --changed origin/main --maxWorkers=1",
     ],
   },
   {
@@ -71,7 +71,7 @@ const scenarios: Scenario[] = [
     expectedLog: [
       "npm run lint",
       "npm run typecheck",
-      "npx vitest run --changed origin/main",
+      "npx vitest run --changed origin/main --maxWorkers=1",
     ],
   },
 ];
