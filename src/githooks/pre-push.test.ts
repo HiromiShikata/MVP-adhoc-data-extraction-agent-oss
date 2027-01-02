@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -92,15 +94,21 @@ const fakeToolScript = (toolName: string): string =>
 let root = "";
 let bin = "";
 let logPath = "";
+let stdinPath = "";
 
 const runHook = (scenario: Scenario): { status: number; log: string[] } => {
   writeFileSync(logPath, "");
   const localSha = scenario.deleteOnly ? ZERO_SHA : SOME_SHA;
-  const stdin = `refs/heads/feature ${localSha} refs/heads/feature ${SOME_SHA}\n`;
-
+  writeFileSync(
+    stdinPath,
+    `refs/heads/feature ${localSha} refs/heads/feature ${SOME_SHA}\n`,
+  );
+  // The hook does not read stdin, so a pipe written by the parent can hit EPIPE
+  // under load; a file descriptor gives the hook its refs without a race.
+  const stdinFd = openSync(stdinPath, "r");
   const result = spawnSync("sh", [hookPath], {
     cwd: root,
-    input: stdin,
+    stdio: [stdinFd, "pipe", "pipe"],
     encoding: "utf8",
     env: {
       PATH: `${bin}:${process.env.PATH ?? ""}`,
@@ -109,6 +117,7 @@ const runHook = (scenario: Scenario): { status: number; log: string[] } => {
       FAKE_FAIL_PATTERN: scenario.failPattern,
     },
   });
+  closeSync(stdinFd);
   if (result.error) {
     throw result.error;
   }
@@ -123,6 +132,7 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "pre-push-hook-"));
   bin = join(root, "bin");
   logPath = join(root, "fake.log");
+  stdinPath = join(root, "stdin.txt");
   mkdirSync(bin);
   for (const toolName of ["npm", "npx"]) {
     const toolPath = join(bin, toolName);
