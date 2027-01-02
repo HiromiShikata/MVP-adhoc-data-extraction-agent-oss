@@ -90,3 +90,12 @@ export const createPasswordHasher = (options: {
 export const productionPasswordHasher = createPasswordHasher({
   iterations: productionPasswordIterations,
 });
+
+export const hashPassword = (password: string): Promise<string> =>
+  productionPasswordHasher.hashPassword(password);
+
+export const verifyPassword = (
+  password: string,
+  encodedHash: string,
+): Promise<boolean> =>
+  productionPasswordHasher.verifyPassword(password, encodedHash);

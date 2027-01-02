@@ -3,6 +3,9 @@ import { toCsv } from "../domain/csv/toCsv";
 import { isAllowedImportUrl } from "../domain/import/allowedImportHosts";
 import { invitationTokenHash } from "../domain/invitation/invitationTokenHash";
 import { notifyOperatorImmediately } from "../domain/operatorNotice/notifyOperator";
+import { passwordResetMailMessage } from "../domain/passwordReset/passwordResetMailMessage";
+import { generatePasswordResetToken } from "../domain/passwordReset/passwordResetToken";
+import { passwordResetTokenHash } from "../domain/passwordReset/passwordResetTokenHash";
 import {
   canPerform,
   permissionItems,
@@ -10,6 +13,8 @@ import {
 import { sessionTokenHash } from "../domain/session/sessionTokenHash";
 import { acceptAccountInvitation } from "../domain/usecase/AccountInvitationAccept";
 import { runDataImport } from "../domain/usecase/DataImportRun";
+import { completePasswordReset } from "../domain/usecase/PasswordResetComplete";
+import { requestPasswordReset } from "../domain/usecase/PasswordResetRequest";
 import { askQuestion } from "../domain/usecase/QuestionAsk";
 import { resolveSpotSupportRequest } from "../domain/usecase/SpotSupportRequestResolve";
 import { finishSsoLogin } from "../domain/usecase/SsoLoginFinish";
@@ -230,6 +235,146 @@ export const createWorkerApp = (dependencies: Dependencies) => {
     }
     return null;
   };
+  const passwordResetError = (
+    reason: "invalid" | "expired" | "used" | "password_too_short",
+  ) => {
+    if (reason === "password_too_short")
+      return jsonError("PASSWORD_TOO_SHORT", "Password is too short", 400);
+    if (reason === "expired")
+      return jsonError(
+        "PASSWORD_RESET_EXPIRED",
+        "Password reset link expired",
+        410,
+      );
+    if (reason === "used")
+      return jsonError(
+        "PASSWORD_RESET_USED",
+        "Password reset link was used",
+        409,
+      );
+    return jsonError(
+      "PASSWORD_RESET_INVALID",
+      "Password reset link is invalid",
+      404,
+    );
+  };
+  app.get("/api/config", (c) =>
+    c.json({
+      passwordResetEnabled: dependencies.passwordResetEnabled === true,
+    }),
+  );
+  app.post("/api/password-resets", async (c) => {
+    if (dependencies.passwordResetEnabled !== true)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    if (dependencies.publicBaseUrl === null)
+      return jsonError(
+        "PASSWORD_RESET_NOT_CONFIGURED",
+        "Password reset is not configured",
+        503,
+      );
+    const input = await bodyOf(c.req.raw);
+    const email = String(input.email ?? "");
+    const baseUrl = dependencies.publicBaseUrl;
+    const notifyOperatorFailure = async (detail: string) => {
+      try {
+        const notificationResult = await notifyOperatorImmediately(
+          dependencies,
+          { category: "serverError", detail, occurredAt: now() },
+        );
+        console.error(notificationResult);
+      } catch {
+        console.error("Password reset operator notification failed");
+      }
+    };
+    const handleRequest = async () => {
+      const result = await requestPasswordReset(
+        {
+          users: dependencies.users,
+          passwordResetTokens: dependencies.passwordResetTokens,
+          identityProviders: dependencies.identityProviders,
+          newId: () => dependencies.ids.next(),
+          newToken: generatePasswordResetToken,
+        },
+        { email, nowIso: now() },
+      );
+      const matchedUser =
+        result.kind === "issued"
+          ? await dependencies.users.findById(result.userId)
+          : null;
+      await dependencies.auditLogs.save({
+        tenantId: matchedUser?.tenantId ?? null,
+        userId: matchedUser?.id ?? null,
+        action: "auth.password_reset.request",
+        detail: auditDetail(
+          "password_reset",
+          result.kind === "issued" ? result.tokenId : null,
+          null,
+        ),
+        occurredAt: now(),
+      });
+      if (result.kind !== "issued") return;
+      const sendResult = await dependencies.emailSender.send(
+        passwordResetMailMessage({
+          from: dependencies.mailFrom ?? "",
+          to: result.email,
+          baseUrl,
+          rawToken: result.rawToken,
+        }),
+      );
+      if (sendResult.status === "failed")
+        await notifyOperatorFailure("Password reset email delivery failed");
+    };
+    const work = handleRequest().catch(async () => {
+      console.error("Password reset request failed");
+      await notifyOperatorFailure("Password reset request failed");
+    });
+    c.executionCtx.waitUntil(work);
+    return c.json({ status: "accepted" }, 202);
+  });
+  app.post("/api/password-resets/check", async (c) => {
+    if (dependencies.passwordResetEnabled !== true)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    const input = await bodyOf(c.req.raw);
+    const record = await dependencies.passwordResetTokens.findByTokenHash(
+      await passwordResetTokenHash(String(input.token ?? "")),
+    );
+    if (!record) return passwordResetError("invalid");
+    if (record.usedAt !== null) return passwordResetError("used");
+    if (record.expiresAt <= now()) return passwordResetError("expired");
+    return c.json({ status: "usable" });
+  });
+  app.post("/api/password-resets/complete", async (c) => {
+    if (dependencies.passwordResetEnabled !== true)
+      return jsonError("NOT_FOUND", "Not found", 404);
+    const input = await bodyOf(c.req.raw);
+    const rawToken = String(input.token ?? "");
+    const tokenRecord = await dependencies.passwordResetTokens.findByTokenHash(
+      await passwordResetTokenHash(rawToken),
+    );
+    const result = await completePasswordReset(
+      {
+        users: dependencies.users,
+        sessions: dependencies.sessions,
+        passwordResetTokens: dependencies.passwordResetTokens,
+        passwordHasher: dependencies.passwordHasher,
+      },
+      {
+        rawToken,
+        password: String(input.password ?? ""),
+        nowIso: now(),
+      },
+    );
+    if (!result.ok) return passwordResetError(result.reason);
+    const user = await dependencies.users.findById(result.userId);
+    await dependencies.auditLogs.save({
+      tenantId: user?.tenantId ?? null,
+      userId: result.userId,
+      action: "auth.password_reset.complete",
+      detail: auditDetail("password_reset", tokenRecord?.id ?? null, null),
+      occurredAt: now(),
+    });
+    return c.json({ status: "completed" });
+  });
   app.post("/api/auth/login", async (c) => {
     const input = await bodyOf(c.req.raw);
     const loginEmail = String(input.email ?? "");

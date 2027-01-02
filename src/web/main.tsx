@@ -8,6 +8,8 @@ import { AdminTenantsPage } from "./pages/admin-tenants";
 import { ForbiddenPage } from "./pages/forbidden";
 import { InvitationPage } from "./pages/invitations";
 import { LoginPage } from "./pages/login";
+import { PasswordResetPage } from "./pages/password-reset";
+import { PasswordResetNewPage } from "./pages/password-reset-new";
 import { RequestDetailPage } from "./pages/request-detail";
 import { NewRequestPage } from "./pages/request-new";
 import { RequestsPage } from "./pages/requests";
@@ -74,6 +76,8 @@ const App = () => (
   <BrowserRouter>
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/password/reset" element={<PasswordResetPage />} />
+      <Route path="/password/reset/new" element={<PasswordResetNewPage />} />
       <Route path="/invitations/:token" element={<InvitationPage />} />
       <Route
         path="*"

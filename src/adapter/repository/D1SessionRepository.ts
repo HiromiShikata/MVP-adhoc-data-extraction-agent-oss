@@ -24,4 +24,10 @@ export class D1SessionRepository implements SessionRepository {
       .bind(tokenHash)
       .run();
   }
+  async revokeAllForUser(userId: string) {
+    await this.database
+      .prepare("DELETE FROM sessions WHERE user_id=?")
+      .bind(userId)
+      .run();
+  }
 }

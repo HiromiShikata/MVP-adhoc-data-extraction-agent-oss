@@ -43,6 +43,7 @@ WORKERS_AI_MODEL = "@cf/openai/gpt-oss-120b"
 GIT_COMMIT = "development"
 SES_REGION = "ap-northeast-1"
 MAIL_FROM = "noreply@example.com"
+PASSWORD_RESET_ENABLED = "false"
 
 [env.staging]
 name = "mvp-adhoc-data-extraction-agent-staging"
@@ -78,6 +79,7 @@ WORKERS_AI_MODEL = "@cf/openai/gpt-oss-120b"
 GIT_COMMIT = "staging"
 SES_REGION = "ap-northeast-1"
 MAIL_FROM = "noreply@example.com"
+PASSWORD_RESET_ENABLED = "false"
 
 [triggers]
 crons = ["0 1 * * *"]
