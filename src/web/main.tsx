@@ -13,6 +13,8 @@ import { NewRequestPage } from "./pages/request-new";
 import { RequestsPage } from "./pages/requests";
 import { RulesPage } from "./pages/rules";
 import { SettingsPage } from "./pages/settings";
+import { SsoSettingsPage } from "./pages/settings/sso";
+import { ssoSettingsScreenEnabled } from "./pages/settings/sso/domain/ssoSettingsScreenEnabled";
 import { SourceDetailPage } from "./pages/source-detail";
 import { SourcesPage } from "./pages/sources";
 import { SpotSupportPage } from "./pages/spot-support";
@@ -70,6 +72,15 @@ const SuperAdminRoute = ({ children }: { children: React.ReactNode }) => {
   if (!me) return <div className="center">読み込み中…</div>;
   return me.isSuperAdmin ? children : <Navigate to="/forbidden" replace />;
 };
+const ssoSettingsScreenOn = ssoSettingsScreenEnabled(
+  import.meta.env.VITE_SSO_SETTINGS_SCREEN,
+);
+const ssoSettingsPath = ssoSettingsScreenOn
+  ? "/settings/sso"
+  : "/settings/tenant";
+const legacySsoSettingsPath = ssoSettingsScreenOn
+  ? "/settings/tenant"
+  : "/settings/sso";
 const App = () => (
   <BrowserRouter>
     <Routes>
@@ -168,12 +179,20 @@ const App = () => (
                 }
               />
               <Route
-                path="/settings/tenant"
+                path={ssoSettingsPath}
                 element={
                   <PermissionRoute permission="tenant-settings.manage">
-                    <SettingsPage kind="tenant" />
+                    {ssoSettingsScreenOn ? (
+                      <SsoSettingsPage />
+                    ) : (
+                      <SettingsPage kind="tenant" />
+                    )}
                   </PermissionRoute>
                 }
+              />
+              <Route
+                path={legacySsoSettingsPath}
+                element={<Navigate to={ssoSettingsPath} replace />}
               />
               <Route path="*" element={<Navigate to="/requests" replace />} />
             </Routes>

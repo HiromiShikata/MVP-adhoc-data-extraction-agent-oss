@@ -51,7 +51,7 @@ const ssoSaveFailureCodes = [
 export const saveTenantSsoSettings = async (input: {
   issuer: string;
   clientId: string;
-  clientSecret: string;
+  clientSecret: string | null;
   enforceSso: boolean;
 }): Promise<SsoSaveResult> => {
   try {

@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { ssoSettingsScreenEnabled } from "../pages/settings/sso/domain/ssoSettingsScreenEnabled";
 
 type Me = {
   name: string;
@@ -16,11 +17,16 @@ const menu = [
   ["データ源", "/sources", "data-sources.manage"],
   ["ルールと用語", "/rules", "rules-and-terms.manage"],
 ] as const;
+const ssoSettingsScreenOn = ssoSettingsScreenEnabled(
+  import.meta.env.VITE_SSO_SETTINGS_SCREEN,
+);
 const settingsMenu = [
   ["ユーザー", "/settings/users", "users.manage"],
   ["招待", "/settings/invitations", "invitations.issue"],
   ["ロール", "/settings/roles", "roles.manage"],
-  ["テナント設定", "/settings/tenant", "tenant-settings.manage"],
+  ssoSettingsScreenOn
+    ? ["SSO の設定", "/settings/sso", "tenant-settings.manage"]
+    : ["テナント設定", "/settings/tenant", "tenant-settings.manage"],
 ] as const;
 export const Layout = ({ me, children }: { me: Me; children: ReactNode }) => {
   const [open, setOpen] = useState(false);
