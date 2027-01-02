@@ -392,10 +392,9 @@ describe("askQuestion", () => {
 
     expect(model.calls).toBeLessThanOrEqual(1);
     expect(
-      await (questionDeps.aiUsage as InMemoryAiUsageRepository).spentUsdMicrosThisMonth(
-        input.tenantId,
-        input.monthIso,
-      ),
+      await (
+        questionDeps.aiUsage as InMemoryAiUsageRepository
+      ).spentUsdMicrosThisMonth(input.tenantId, input.monthIso),
     ).toBeLessThanOrEqual(questionCost);
   });
 
