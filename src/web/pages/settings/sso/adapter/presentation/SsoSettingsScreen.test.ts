@@ -71,6 +71,7 @@ const baseProps = (): ScreenProps => ({
   issuer: "",
   clientId: "",
   clientSecret: "",
+  loading: false,
   secretSaved: false,
   message: null,
   onEnforceSsoChange: vi.fn(),
@@ -81,6 +82,22 @@ const baseProps = (): ScreenProps => ({
 });
 
 describe("SsoSettingsScreen", () => {
+  it("disables SSO-only controls and save while settings are loading", () => {
+    for (const loading of [true, false]) {
+      const tree = screenTree({ ...baseProps(), loading });
+      for (const label of [
+        "SSO のみでログイン",
+        "Issuer",
+        "クライアント ID",
+        "クライアントシークレット",
+        "保存",
+      ])
+        expect(
+          controlFor(tree, label).props.disabled,
+          `${label}:${loading}`,
+        ).toBe(loading);
+    }
+  });
   it("renders the labels and the read-only URLs with their values", () => {
     const props = { ...baseProps(), issuer: "https://issuer.example.invalid" };
     const html = render(props);

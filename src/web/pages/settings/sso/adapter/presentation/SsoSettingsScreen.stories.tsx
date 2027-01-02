@@ -15,6 +15,7 @@ const unconfiguredArgs = {
   clientSecret: "",
   secretSaved: false,
   message: null,
+  loading: false,
   onEnforceSsoChange: () => {},
   onIssuerChange: () => {},
   onClientIdChange: () => {},
@@ -23,6 +24,9 @@ const unconfiguredArgs = {
 };
 export const Unconfigured: Story = {
   args: unconfiguredArgs,
+};
+export const Loading: Story = {
+  args: { ...unconfiguredArgs, loading: true },
 };
 export const Configured: Story = {
   args: {

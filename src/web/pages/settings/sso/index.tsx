@@ -29,6 +29,7 @@ export const SsoSettingsPage = () => {
       clientSecret={clientSecret}
       secretSaved={settings?.configured ?? false}
       message={message}
+      loading={settings === null}
       onEnforceSsoChange={setEnforceSso}
       onIssuerChange={setIssuer}
       onClientIdChange={setClientId}

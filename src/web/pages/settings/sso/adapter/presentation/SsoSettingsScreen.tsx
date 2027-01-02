@@ -7,6 +7,7 @@ type SsoSettingsScreenProps = {
   clientSecret: string;
   secretSaved: boolean;
   message: string | null;
+  loading: boolean;
   onEnforceSsoChange: (enforceSso: boolean) => void;
   onIssuerChange: (issuer: string) => void;
   onClientIdChange: (clientId: string) => void;
@@ -26,6 +27,7 @@ export const SsoSettingsScreen = (props: SsoSettingsScreenProps) => (
         <input
           type="checkbox"
           checked={props.enforceSso}
+          disabled={props.loading}
           onChange={(event) => props.onEnforceSsoChange(event.target.checked)}
         />{" "}
         <span>SSO のみでログイン</span>
@@ -35,6 +37,7 @@ export const SsoSettingsScreen = (props: SsoSettingsScreenProps) => (
         <input
           className="input"
           value={props.issuer}
+          disabled={props.loading}
           onChange={(event) => props.onIssuerChange(event.target.value)}
         />
       </label>
@@ -47,6 +50,7 @@ export const SsoSettingsScreen = (props: SsoSettingsScreenProps) => (
         <input
           className="input"
           value={props.clientId}
+          disabled={props.loading}
           onChange={(event) => props.onClientIdChange(event.target.value)}
         />
       </label>
@@ -57,6 +61,7 @@ export const SsoSettingsScreen = (props: SsoSettingsScreenProps) => (
           type="password"
           placeholder={props.secretSaved ? savedSecretMask : ""}
           value={props.clientSecret}
+          disabled={props.loading}
           onChange={(event) => props.onClientSecretChange(event.target.value)}
         />
       </label>
@@ -68,7 +73,12 @@ export const SsoSettingsScreen = (props: SsoSettingsScreenProps) => (
         <input className="readonly-code" readOnly value={props.callbackUrl} />
       </label>
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        <button type="button" className="button" onClick={props.onSave}>
+        <button
+          type="button"
+          className="button"
+          disabled={props.loading}
+          onClick={props.onSave}
+        >
           保存
         </button>
       </div>
